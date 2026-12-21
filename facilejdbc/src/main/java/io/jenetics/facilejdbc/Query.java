@@ -67,6 +67,22 @@ import io.jenetics.facilejdbc.Lifecycle.Value;
  *     """
  * );
  * }
+ * <p>
+ * <b>Serialization</b>
+ * <p>
+ * Java serialization intentionally preserves only the current SQL structure:
+ * {@link #sql()}, {@link #rawSql()} and {@link #paramNames()}, including expanded
+ * multi-value placeholders and escaped literal colons. Parameter bindings,
+ * including lazy suppliers and record binders, are neither evaluated nor
+ * serialized. Fetch size and timeout are also omitted; {@link #fetchSize()} and
+ * {@link #timeout()} are empty after deserialization. Bind parameter values and
+ * configure execution options again before executing a deserialized query.
+ * <p>
+ * Serialization preserves the current expansion of multi-value parameters,
+ * including generated names such as {@code ids[0]}. It does not retain the
+ * original unexpanded template or the binding state used to produce that
+ * expansion. Bind the generated names individually after deserialization, or
+ * recreate the query from its original template to change the expansion size.
  *
  * @apiNote
  * This class is immutable and thread-safe.

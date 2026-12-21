@@ -320,6 +320,22 @@ assert slice.sql().equals(
 );
 ```
 
+### Query serialization
+
+Java serialization of `Query` intentionally stores only its current SQL structure. The values returned by `sql()`, `rawSql()` and `paramNames()` are preserved, including expanded multi-value placeholders and escaped literal colons.
+
+Parameter bindings, lazy suppliers and record binders are neither evaluated nor serialized. Fetch size and timeout are also omitted: `fetchSize()` and `timeout()` are empty after deserialization. Bind the required values and configure execution options again before executing the restored query:
+
+```java
+final Query restored = (Query) input.readObject();
+final Query ready = restored
+    .on(Param.value("id", 7))
+    .withFetchSize(100)
+    .withTimeout(Duration.ofSeconds(5));
+```
+
+Multi-value parameters retain their current expansion and generated names, such as `ids[0]` and `ids[1]`. The original unexpanded template and its binding state are not serialized. Bind those generated names individually after deserialization, or recreate the query from its original template when a different list size is needed.
+
 ### Custom parameter type
 
 Sometimes it is not possible to use the available object conversions, available in the library. E.g. if you want to insert some _raw_ byte content via an `InputStream`.
