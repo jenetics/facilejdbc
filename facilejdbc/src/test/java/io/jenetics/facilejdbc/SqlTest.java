@@ -127,14 +127,60 @@ public class SqlTest {
 				"SELECT 'it''s /* :ignored */', ?"},
 			{"SELECT \"a\"\"-- :ignored\", :id", List.of("id"),
 				"SELECT \"a\"\"-- :ignored\", ?"},
-			{"SELECT 'it\\'s -- :ignored', :id", List.of("id"),
-				"SELECT 'it\\'s -- :ignored', ?"},
+			{"SELECT 'C:\\' -- :ignored\n, :id", List.of("id"),
+				"SELECT 'C:\\' -- :ignored\n, ?"},
 			{":id /* :ignored", List.of("id"), "? /* :ignored"},
 			{":id /* /* :ignored */ :also_ignored", List.of("id"),
 				"? /* /* :ignored */ :also_ignored"},
 			{":id/**/::integer -- :ignored", List.of("id"),
 				"?/**/::integer -- :ignored"}
 		};
+	}
+
+	@Test(dataProvider = "colonEscapes")
+	public void parsesOnlyColonEscapes(
+		final String input,
+		final List<String> names,
+		final String expected
+	) {
+		final var sql = Sql.of(input);
+
+		Assert.assertEquals(sql.string(), expected);
+		Assert.assertEquals(sql.paramNames(), names);
+		Assert.assertEquals(sql.sql(), input);
+	}
+
+	@DataProvider
+	public Object[][] colonEscapes() {
+		return new Object[][] {
+			{"\\:literal :id", List.of("id"), ":literal ?"},
+			{":id \\:literal", List.of("id"), "? :literal"},
+			{"\\:literal:id", List.of("id"), ":literal?"},
+			{"\\:9invalid :id", List.of("id"), ":9invalid ?"},
+			{"SELECT items[1\\:upper_bound] FROM sample WHERE id = :id", List.of("id"),
+				"SELECT items[1:upper_bound] FROM sample WHERE id = ?"},
+			{"\\:", List.of(), ":"},
+			{"\\\\:literal :id", List.of("id"), "\\:literal ?"},
+			{"\\n :id \\t \\q \\n", List.of("id"), "\\n ? \\t \\q \\n"},
+			{":id\\", List.of("id"), "?\\"},
+			{"VALUES ('C:\\', :id)", List.of("id"), "VALUES ('C:\\', ?)"},
+			{"SELECT \"C:\\\", :id", List.of("id"), "SELECT \"C:\\\", ?"},
+			{"SELECT '\\:literal', :id", List.of("id"), "SELECT '\\:literal', ?"},
+			{"SELECT \"\\:literal\", :id", List.of("id"), "SELECT \"\\:literal\", ?"},
+			{"-- \\:literal\n:id", List.of("id"), "-- \\:literal\n?"},
+			{"/* \\:a /* \\:b */ */ :id", List.of("id"),
+				"/* \\:a /* \\:b */ */ ?"}
+		};
+	}
+
+	@Test
+	public void expansionPreservesColonEscapes() {
+		final var sql = Sql.of("VALUES(\\:literal, :ids, \\:other)")
+			.expand("ids", 2);
+
+		Assert.assertEquals(sql.string(), "VALUES(:literal, ?,?, :other)");
+		Assert.assertEquals(sql.paramNames(), List.of("ids[0]", "ids[1]"));
+		Assert.assertEquals(sql.sql(), "VALUES(\\:literal, :ids[0],:ids[1], \\:other)");
 	}
 
 	@Test

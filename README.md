@@ -291,6 +291,35 @@ final var second = first.on(Param.values("ids", 3, 4, 5));
 // second: IN(?,?,?) with [3, 4, 5]
 ```
 
+### Quoting and literal colons
+
+FacileJDBC uses standard SQL quoting when looking for named parameters. Escape a single quote by doubling it, as in `'it''s'`, and a double quote inside a quoted identifier as `"quoted""identifier"`. Backslashes do not escape quotes.
+
+Outside quoted text and comments, `\:` is the only escape sequence recognized by FacileJDBC. It produces a literal `:` without starting a parameter. Other backslashes pass through unchanged. Inside strings, quoted identifiers, `--` comments and nested `/* ... */` comments, all text is preserved, including `\:`.
+
+For example, a backslash at the end of a string does not hide the following parameter:
+
+```java
+final var query = Query.of("VALUES ('C:\\', :id, 'it''s')")
+    .on(Param.value("id", 7));
+
+assert query.sql().equals("VALUES ('C:\\', ?, 'it''s')");
+```
+
+The `\\` in the Java string represents one backslash in SQL. Java string escaping is separate from FacileJDBC's colon escaping.
+
+A literal colon outside quotes can be escaped for SQL syntax such as a PostgreSQL array slice:
+
+```java
+final var slice = Query.of(
+    "SELECT items[1\\:upper_bound] FROM sample WHERE id = :id"
+);
+
+assert slice.sql().equals(
+    "SELECT items[1:upper_bound] FROM sample WHERE id = ?"
+);
+```
+
 ### Custom parameter type
 
 Sometimes it is not possible to use the available object conversions, available in the library. E.g. if you want to insert some _raw_ byte content via an `InputStream`.

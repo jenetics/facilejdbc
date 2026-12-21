@@ -185,6 +185,18 @@ public class QueryRebindingTest {
 		}
 	}
 
+	@Test
+	public void rebindingPreservesEscapedColons() throws SQLException {
+		final var original = Query.of("VALUES(\\:literal, :ids, \\:other)")
+			.on(values("ids", 1, 2));
+		final var rebound = original.on(values("ids", 3));
+
+		Assert.assertEquals(rebound.sql(), "VALUES(:literal, ?, :other)");
+		Assert.assertEquals(rebound.rawSql(), "VALUES(\\:literal, :ids[0], \\:other)");
+		assertValues(rebound, List.of(3));
+		assertValues(original, List.of(1, 2));
+	}
+
 	private static void assertValues(final Query query, final List<?> expected)
 		throws SQLException
 	{

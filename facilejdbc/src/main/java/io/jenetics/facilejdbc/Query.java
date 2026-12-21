@@ -638,6 +638,9 @@ public final class Query implements Serializable {
 	 * Named parameters inside SQL line comments, nested block comments, string
 	 * literals and quoted identifiers are ignored. Their text is preserved in
 	 * the prepared SQL string.
+	 * Outside these regions, {@code \:} produces a literal colon without
+	 * starting a parameter. Other backslashes are preserved. Quotes are escaped
+	 * by doubling them; a backslash does not escape a quote.
 	 *
 	 * @param sql the SQL string of the created query
 	 * @return a new query object from the given SQL string

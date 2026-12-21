@@ -29,10 +29,14 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.testng.Assert;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -64,6 +68,21 @@ public class QueryTest {
 		query.execute(conn);
 
 		Assert.assertEquals(conn.stmt.data, Map.of(1, 7, 2, "Alice", 3, 7));
+	}
+
+	@Test
+	public void executesStandardQuotedBackslashes() throws SQLException {
+		final var query = Query.of("VALUES ('C:\\', :id, '\\:literal', 'it''s')")
+			.on(value("id", 7));
+		try (var conn = DriverManager.getConnection(
+			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""))
+		{
+			final var result = query.as((rs, connection) -> {
+				Assert.assertTrue(rs.next());
+				return List.of(rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4));
+			}, conn);
+			Assert.assertEquals(result, List.of("C:\\", 7, "\\:literal", "it's"));
+		}
 	}
 
 	@Test
@@ -214,11 +233,8 @@ public class QueryTest {
 		);
 	}
 
-	@Test
-	public void serialize() throws IOException, ClassNotFoundException {
-		final Query query = Query
-			.of("SELECT * FROM table WHERE id = :id AND name = :name");
-
+	@Test(dataProvider = "serializedQueries")
+	public void serialize(final Query query) throws IOException, ClassNotFoundException {
 		final var bout = new ByteArrayOutputStream();
 		final var oout = new ObjectOutputStream(bout);
 
@@ -228,10 +244,19 @@ public class QueryTest {
 		final var bin = new ByteArrayInputStream(bytes);
 		final var oin = new ObjectInputStream(bin);
 
-		Assert.assertEquals(
-			oin.readObject().toString(),
-			query.toString()
-		);
+		final var restored = (Query)oin.readObject();
+		Assert.assertEquals(restored.sql(), query.sql());
+		Assert.assertEquals(restored.rawSql(), query.rawSql());
+		Assert.assertEquals(restored.paramNames(), query.paramNames());
+	}
+
+	@DataProvider
+	public Object[][] serializedQueries() {
+		return new Object[][] {
+			{Query.of("SELECT * FROM table WHERE id = :id AND name = :name")},
+			{Query.of("VALUES(\\:literal, :id, \\:other)")},
+			{Query.of("VALUES(\\:literal, :ids, \\:other)").on(values("ids", 1, 2))}
+		};
 	}
 
 }
