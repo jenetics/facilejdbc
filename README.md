@@ -280,6 +280,17 @@ SELECT * FROM book WHERE id IN(?,?,?,?);
 
 filled with the value `1`, `2`, `3` and `4`.
 
+Rebinding a parameter replaces its entire value list and adjusts the number of placeholders. The last binding wins, including duplicate names in a single `on(...)` call. Every occurrence of the parameter in SQL uses the same replacement; earlier query objects remain unchanged. Superseded lazy bindings are not evaluated. Empty lists are rejected.
+
+```java
+final var first = Query.of("SELECT * FROM book WHERE id IN(:ids)")
+    .on(Param.values("ids", 1, 2));
+final var second = first.on(Param.values("ids", 3, 4, 5));
+
+// first:  IN(?,?)   with [1, 2]
+// second: IN(?,?,?) with [3, 4, 5]
+```
+
 ### Custom parameter type
 
 Sometimes it is not possible to use the available object conversions, available in the library. E.g. if you want to insert some _raw_ byte content via an `InputStream`.

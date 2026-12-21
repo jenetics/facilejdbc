@@ -39,11 +39,9 @@ import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.sql.Statement;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import io.jenetics.facilejdbc.Lifecycle.Value;
@@ -84,20 +82,22 @@ public final class Query implements Serializable {
 
 	private static final Duration MAX_TIMEOUT = Duration.ofSeconds(Integer.MAX_VALUE);
 
+	private final Sql template;
 	private final Sql sql;
-	private final ParamValues values;
+	private final QueryParams values;
 
 	private final Integer fetchSize;
 	private final Duration timeout;
 
 	private Query(
-		final Sql sql,
-		final ParamValues values,
+		final Sql template,
+		final QueryParams values,
 		final Integer fetchSize,
 		final Duration timeout
 	) {
-		this.sql = requireNonNull(sql);
+		this.template = requireNonNull(template);
 		this.values = requireNonNull(values);
+		sql = values.expand(template);
 		this.fetchSize = fetchSize;
 		this.timeout = timeout;
 	}
@@ -185,7 +185,7 @@ public final class Query implements Serializable {
 			);
 		}
 
-		return new Query(sql, values, fetchSize, timeout);
+		return new Query(template, values, fetchSize, timeout);
 	}
 
 	/**
@@ -219,7 +219,7 @@ public final class Query implements Serializable {
 					.formatted(Integer.MAX_VALUE, timeout)
 			);
 		}
-		return new Query(sql, values, fetchSize, timeout);
+		return new Query(template, values, fetchSize, timeout);
 	}
 
 	/* *************************************************************************
@@ -233,6 +233,13 @@ public final class Query implements Serializable {
 	 *     .on(List.of(Param.value("id", 43245)))
 	 *     .as(PARSER.singleOpt(), conn);
 	 * }
+	 * <p>
+	 * The last binding for a parameter name wins, including duplicate names in
+	 * the given {@code params}. Rebinding a multi-value parameter replaces its
+	 * whole value list and placeholder count at every SQL occurrence. It also
+	 * discards previous bindings to its indexed elements, such as {@code ids[0]}.
+	 * Superseded named bindings are not evaluated. Earlier query objects remain
+	 * unchanged.
 	 *
 	 * @see #on(Param...)
 	 * @see #on(Map)
@@ -243,51 +250,10 @@ public final class Query implements Serializable {
 	 * @throws NullPointerException if the given {@code params} is {@code null}
 	 */
 	public Query on(final Iterable<? extends Param> params) {
-		final var singleParams = new ArrayList<SingleParam>();
-		final var multiParams = new ArrayList<MultiParam>();
-
-		for (var param : params) {
-			switch (param) {
-				case SingleParam sp -> singleParams.add(sp);
-				case MultiParam mp -> multiParams.add(mp);
-			}
-		}
-
-		return onSingleParam(singleParams).onMultiParam(multiParams);
-	}
-
-	private Query onSingleParam(final List<SingleParam> params) {
-		return params.isEmpty()
+		final var values = this.values.on(params);
+		return values == this.values
 			? this
-			: new Query(sql, values.andThen(new Params(params)), fetchSize, timeout);
-	}
-
-	private Query onMultiParam(final List<MultiParam> params) {
-		if (params.isEmpty()) {
-			return this;
-		} else {
-			final Sql sql = params.stream()
-				.reduce(
-					this.sql,
-					(s, p) -> s.expand(p.name(), p.values().size()),
-					(s1, s2) -> { throw new AssertionError(); });
-
-			final ParamValues values = this.values.andThen(
-				new Params(
-					params.stream()
-						.flatMap(Query::toParams)
-						.toList()
-				)
-			);
-
-			return new Query(sql, values, fetchSize, timeout);
-		}
-	}
-
-	private static Stream<SingleParam> toParams(final MultiParam param) {
-		final List<ParamValue> values = param.values();
-		return IntStream.range(0, values.size())
-			.mapToObj(i -> SingleParam.of(Sql.name(param.name(), i), values.get(i)));
+			: new Query(template, values, fetchSize, timeout);
 	}
 
 	/**
@@ -345,7 +311,7 @@ public final class Query implements Serializable {
 			.unapply(record, stmt.getConnection())
 			.set(params, stmt);
 
-		return new Query(sql, this.values.andThen(values), fetchSize, timeout);
+		return new Query(template, this.values.andThen(values), fetchSize, timeout);
 	}
 
 	/**
@@ -678,7 +644,7 @@ public final class Query implements Serializable {
 	 * @throws NullPointerException if the given SQL string is {@code null}
 	 */
 	public static Query of(final String sql) {
-		return new Query(Sql.of(sql), ParamValues.EMPTY, null, null);
+		return new Query(Sql.of(sql), QueryParams.EMPTY, null, null);
 	}
 
 
@@ -703,7 +669,7 @@ public final class Query implements Serializable {
 	}
 
 	private static Query read(final DataInput in) throws IOException {
-		return new Query(Sql.read(in), ParamValues.EMPTY, null, null);
+		return new Query(Sql.read(in), QueryParams.EMPTY, null, null);
 	}
 
 	private static final class Serial implements Externalizable {
