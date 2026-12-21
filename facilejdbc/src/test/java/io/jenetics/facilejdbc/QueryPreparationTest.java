@@ -30,6 +30,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
@@ -139,6 +140,65 @@ public class QueryPreparationTest {
 		}
 
 		Assert.assertEquals(calls, List.of("setFetchSize", "setQueryTimeout", "close"));
+	}
+
+	@Test(dataProvider = "validTimeouts")
+	public void convertsTimeoutToJdbcSeconds(
+		final Duration timeout,
+		final Integer expected
+	) throws SQLException {
+		final List<Integer> timeouts = new ArrayList<>();
+		final var statement = proxy(PreparedStatement.class, (p, method, args) -> {
+			if (method.getName().equals("setQueryTimeout")) {
+				timeouts.add((Integer)args[0]);
+			} else {
+				Assert.assertEquals(method.getName(), "close");
+			}
+			return null;
+		});
+		final var connection = proxy(Connection.class, (p, method, args) -> {
+			Assert.assertEquals(method.getName(), "prepareStatement");
+			return statement;
+		});
+		final var query = Query.of("VALUES(1)").withTimeout(timeout);
+
+		try (var prepared = query.prepareQuery(connection)) {
+			Assert.assertNotNull(prepared);
+			Assert.assertEquals(timeouts, expected == null ? List.of() : List.of(expected));
+		}
+		Assert.assertEquals(query.timeout(), Optional.ofNullable(timeout));
+	}
+
+	@DataProvider
+	public Object[][] validTimeouts() {
+		return new Object[][] {
+			{null, null},
+			{Duration.ZERO, 0},
+			{Duration.ofNanos(1), 1},
+			{Duration.ofMillis(500), 1},
+			{Duration.ofSeconds(1), 1},
+			{Duration.ofSeconds(1, 1), 2},
+			{Duration.ofSeconds(Integer.MAX_VALUE - 1L, 999_999_999), Integer.MAX_VALUE},
+			{Duration.ofSeconds(Integer.MAX_VALUE), Integer.MAX_VALUE}
+		};
+	}
+
+	@Test(dataProvider = "invalidTimeouts")
+	public void rejectsInvalidTimeoutBeforePreparation(final Duration timeout) {
+		Assert.expectThrows(IllegalArgumentException.class,
+			() -> Query.of("VALUES(1)").withTimeout(timeout));
+	}
+
+	@DataProvider
+	public Object[][] invalidTimeouts() {
+		return new Object[][] {
+			{Duration.ofNanos(-1)},
+			{Duration.ofSeconds(-1)},
+			{Duration.ofSeconds(Integer.MAX_VALUE, 1)},
+			{Duration.ofSeconds(Integer.MAX_VALUE + 1L)},
+			{Duration.ofSeconds(1L << 32)},
+			{Duration.ofSeconds(Long.MAX_VALUE, 999_999_999)}
+		};
 	}
 
 	private static <T> T proxy(

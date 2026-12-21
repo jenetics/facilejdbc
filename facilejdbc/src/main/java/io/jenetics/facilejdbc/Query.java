@@ -82,6 +82,8 @@ public final class Query implements Serializable {
 	@java.io.Serial
 	private static final long serialVersionUID = 1;
 
+	private static final Duration MAX_TIMEOUT = Duration.ofSeconds(Integer.MAX_VALUE);
+
 	private final Sql sql;
 	private final ParamValues values;
 
@@ -193,15 +195,30 @@ public final class Query implements Serializable {
 	 * {@link SQLTimeoutException} is thrown. A JDBC driver must apply this
 	 * limit to execute, {@link Statement#executeQuery(String)} and
 	 * {@link Statement#executeUpdate(String)} methods.
+	 * <p>
+	 * JDBC uses whole seconds. Positive fractional seconds are rounded up when
+	 * configuring the statement. A zero duration means no timeout. The maximum
+	 * supported duration is {@link Integer#MAX_VALUE} seconds.
 	 *
 	 * @since 1.2
 	 *
 	 * @see Statement#setQueryTimeout(int)
 	 *
-	 * @param timeout the query timeout
+	 * @param timeout the query timeout, or {@code null} to clear the configured
+	 *        timeout
 	 * @return a new query object with the given query {@code timeout}
+	 * @throws IllegalArgumentException if the timeout is negative or exceeds
+	 *         {@link Integer#MAX_VALUE} seconds
 	 */
 	public Query withTimeout(final Duration timeout) {
+		if (timeout != null &&
+			(timeout.isNegative() || timeout.compareTo(MAX_TIMEOUT) > 0))
+		{
+			throw new IllegalArgumentException(
+				"Timeout must be between zero and %d seconds: %s."
+					.formatted(Integer.MAX_VALUE, timeout)
+			);
+		}
 		return new Query(sql, values, fetchSize, timeout);
 	}
 
@@ -427,7 +444,8 @@ public final class Query implements Serializable {
 			stmt.setFetchSize(fetchSize);
 		}
 		if (timeout != null) {
-			stmt.setQueryTimeout((int)timeout.toSeconds());
+			final long seconds = timeout.toSeconds() + (timeout.getNano() > 0 ? 1 : 0);
+			stmt.setQueryTimeout(Math.toIntExact(seconds));
 		}
 	}
 
