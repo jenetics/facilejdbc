@@ -38,3 +38,4 @@ classes
 
 */srv/var/dbdata
 */srv/var/lib-pgadmin
+*.DS_Store

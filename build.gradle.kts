@@ -34,7 +34,7 @@ plugins {
 rootProject.version = providers.gradleProperty("facilejdbc.version").get()
 
 tasks.named<Wrapper>("wrapper") {
-	gradleVersion = "8.14"
+	gradleVersion = "9.9.4"
 	distributionType = Wrapper.DistributionType.ALL
 }
 
