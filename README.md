@@ -146,6 +146,8 @@ The printed CSV string will look like the following example.
 "2","1887-02-04","Der alte Mann und das Meer","B00JM4RD2S","142"
 ```
 
+Both CSV APIs encode `byte[]` and BLOB values as Base64 without line wrapping; for example, the bytes `00 01 FF` become `"AAH/"`. CLOB and NCLOB values are read as text, with commas, quotes and line breaks escaped using the same CSV rules as ordinary strings. SQL NULL produces an unquoted empty field, while empty text or binary values produce `""`.
+
 For a big result set it is possible to lazily stream the selected rows into a file.
 
 ```java

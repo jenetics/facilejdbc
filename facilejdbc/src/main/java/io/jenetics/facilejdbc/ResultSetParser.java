@@ -66,8 +66,12 @@ public interface ResultSetParser<T> {
 		throws SQLException;
 
 	/**
-	 * Return a {@link ResultSet} parser, which converts the query result to a
+	 * Return a {@link ResultSet} parser, which converts the query result to
 	 * CSV text, including a column header.
+	 * Binary arrays and {@link java.sql.Blob} values are Base64-encoded without
+	 * line wrapping. {@link java.sql.Clob} values, including {@link java.sql.NClob},
+	 * are exported as their text contents. Non-null fields are double-quoted,
+	 * with embedded quotes doubled; SQL NULL is an unquoted empty field.
 	 * {@snippet lang="java":
 	 * final var select = Query.of("SELECT * FROM book;");
 	 * final var csv = select.as(ResultSetParser.csv(), conn);
