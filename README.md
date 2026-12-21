@@ -527,6 +527,26 @@ final Transactional db = ds::getConnection;
 
 ## Release notes
 
+### [3.0.0](https://github.com/jenetics/facilejdbc/milestone/10) (unreleased)
+
+#### Improvements
+
+* [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
+* [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.
+* [#61](https://github.com/jenetics/facilejdbc/issues/61) ([#60](https://github.com/jenetics/facilejdbc/issues/60), duplicate): Update the build system to Gradle 9.9.4 and refresh library dependencies.
+* [#64](https://github.com/jenetics/facilejdbc/issues/64): Remove the deprecated `RowParser.of(Class)` method. Use `RowParser.record(Class)` instead.
+* [#67](https://github.com/jenetics/facilejdbc/issues/67): Add `ResultSetParser.csv()` for whole-result CSV export and deprecate `ResultSetParser.csvLine()`.
+* [#71](https://github.com/jenetics/facilejdbc/issues/71): Ignore parameter-like text inside SQL line comments and nested block comments, preserving the comment text.
+* [#72](https://github.com/jenetics/facilejdbc/issues/72): Support parallel result streams by parsing rows before splitting them into batches. JDBC reads and row parsing remain sequential; downstream processing can run in parallel.
+
+#### Bug
+
+* [#69](https://github.com/jenetics/facilejdbc/issues/69): Close prepared statements when parameter binding or statement configuration fails, preserving the original exception.
+* [#70](https://github.com/jenetics/facilejdbc/issues/70): Clear prepared statement parameters before each row and reapply query defaults, preventing reuse of previous row values. Evaluate lazy defaults only during execution.
+* [#73](https://github.com/jenetics/facilejdbc/issues/73): Round positive fractional query timeouts up to whole seconds and reject negative or oversized durations, preventing truncation or overflow from disabling the timeout.
+* [#74](https://github.com/jenetics/facilejdbc/issues/74): Replace the entire value list and placeholder count when rebinding a multi-value parameter. The last binding wins, and superseded lazy bindings are not evaluated.
+* [#75](https://github.com/jenetics/facilejdbc/issues/75): Use standard SQL quote doubling and recognize only `\:` as an escape sequence outside quoted text and comments. Other backslashes are preserved, so trailing backslashes in strings no longer hide following parameters.
+
 ### [2.1.1](https://github.com/jenetics/facilejdbc/releases/tag/v2.1.1)
 
 #### Bug
