@@ -405,10 +405,13 @@ public final class Query implements Serializable {
 	private PreparedStatement prepare(final Connection conn)
 		throws SQLException
 	{
-		return prepare(conn.prepareStatement(sql()));
+		return prepare(conn.prepareStatement(sql()), values);
 	}
 
-	private PreparedStatement prepare(final PreparedStatement stmt)
+	private PreparedStatement prepare(
+		final PreparedStatement stmt,
+		final ParamValues values
+	)
 		throws SQLException
 	{
 		final var result = Value.of(stmt, Statement::close);
@@ -506,7 +509,7 @@ public final class Query implements Serializable {
 		return prepare(conn.prepareStatement(
 			sql.string(),
 			RETURN_GENERATED_KEYS
-		));
+		), values);
 	}
 
 	private static <K> Optional<K> readId(
@@ -599,7 +602,9 @@ public final class Query implements Serializable {
 
 	/**
 	 * Return a prepared query from {@code this} query object. The returned
-	 * query has the given connection attached.
+	 * query has the given connection attached. Parameter values are bound only
+	 * when executing the prepared query. Lazy values are not evaluated during
+	 * preparation.
 	 *
 	 * @since 2.1
 	 *
@@ -608,7 +613,11 @@ public final class Query implements Serializable {
 	 * @throws SQLException if preparing the query fails
 	 */
 	public PreparedQuery prepareQuery(final Connection conn) throws SQLException {
-		return new PreparedQuery(prepare(conn), paramNames(), values);
+		return new PreparedQuery(
+			prepare(conn.prepareStatement(sql()), ParamValues.EMPTY),
+			paramNames(),
+			values
+		);
 	}
 
 	@Override

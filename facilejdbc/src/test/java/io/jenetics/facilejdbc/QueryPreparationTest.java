@@ -37,9 +37,11 @@ import org.testng.annotations.Test;
 
 public class QueryPreparationTest {
 
+	private enum Preparation { QUERY, INSERT, PREPARED_QUERY }
+
 	@Test(dataProvider = "preparationFailures")
 	public void closesStatementOnPreparationFailure(
-		final boolean insert,
+		final Preparation preparation,
 		final String failingMethod,
 		final boolean unchecked,
 		final boolean closeFails
@@ -66,8 +68,8 @@ public class QueryPreparationTest {
 		});
 		final var connection = proxy(Connection.class, (p, method, args) -> {
 			Assert.assertEquals(method.getName(), "prepareStatement");
-			Assert.assertEquals(args.length, insert ? 2 : 1);
-			if (insert) {
+			Assert.assertEquals(args.length, preparation == Preparation.INSERT ? 2 : 1);
+			if (preparation == Preparation.INSERT) {
 				Assert.assertEquals(args[1], Statement.RETURN_GENERATED_KEYS);
 			}
 			return statement;
@@ -78,10 +80,10 @@ public class QueryPreparationTest {
 			.withTimeout(Duration.ofSeconds(5));
 
 		final var thrown = Assert.expectThrows(Exception.class, () -> {
-			if (insert) {
-				query.executeInsert(connection);
-			} else {
-				query.prepareQuery(connection);
+			switch (preparation) {
+				case QUERY -> query.execute(connection);
+				case INSERT -> query.executeInsert(connection);
+				case PREPARED_QUERY -> query.prepareQuery(connection);
 			}
 		});
 
@@ -96,16 +98,19 @@ public class QueryPreparationTest {
 	@DataProvider
 	public Object[][] preparationFailures() {
 		return new Object[][] {
-			{false, "setObject", false, false},
-			{true, "setObject", false, false},
-			{false, "setObject", true, false},
-			{true, "setObject", true, false},
-			{false, "setObject", false, true},
-			{true, "setObject", false, true},
-			{false, "setFetchSize", false, false},
-			{true, "setFetchSize", false, false},
-			{false, "setQueryTimeout", false, false},
-			{true, "setQueryTimeout", false, false}
+			{Preparation.QUERY, "setObject", false, false},
+			{Preparation.INSERT, "setObject", false, false},
+			{Preparation.QUERY, "setObject", true, false},
+			{Preparation.INSERT, "setObject", true, false},
+			{Preparation.QUERY, "setObject", false, true},
+			{Preparation.INSERT, "setObject", false, true},
+			{Preparation.QUERY, "setFetchSize", false, false},
+			{Preparation.INSERT, "setFetchSize", false, false},
+			{Preparation.QUERY, "setQueryTimeout", false, false},
+			{Preparation.INSERT, "setQueryTimeout", false, false},
+			{Preparation.PREPARED_QUERY, "setFetchSize", false, false},
+			{Preparation.PREPARED_QUERY, "setQueryTimeout", false, false},
+			{Preparation.PREPARED_QUERY, "setQueryTimeout", false, true}
 		};
 	}
 
@@ -125,13 +130,15 @@ public class QueryPreparationTest {
 
 		try (var prepared = Query.of("INSERT INTO sample VALUES(:value)")
 			.on(Param.value("value", 1))
+			.withFetchSize(10)
+			.withTimeout(Duration.ofSeconds(5))
 			.prepareQuery(connection))
 		{
 			Assert.assertNotNull(prepared);
-			Assert.assertEquals(calls, List.of("setObject"));
+			Assert.assertEquals(calls, List.of("setFetchSize", "setQueryTimeout"));
 		}
 
-		Assert.assertEquals(calls, List.of("setObject", "close"));
+		Assert.assertEquals(calls, List.of("setFetchSize", "setQueryTimeout", "close"));
 	}
 
 	private static <T> T proxy(

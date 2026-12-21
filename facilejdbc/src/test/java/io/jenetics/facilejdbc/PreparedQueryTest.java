@@ -27,6 +27,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
@@ -90,6 +91,49 @@ public class PreparedQueryTest {
 
 			Assert.assertEquals(labels(conn), Arrays.asList(null, "default"));
 		}
+	}
+
+	@Test(dataProvider = "executionModes")
+	public void lazyDefaultsAreBoundOnlyWhenExecuting(
+		final boolean batch,
+		final boolean update
+	) throws SQLException {
+		final var calls = new AtomicInteger();
+		try (var conn = connection();
+			var query = INSERT.on(Param.lazyValue("id", calls::incrementAndGet))
+				.prepareQuery(conn))
+		{
+			Assert.assertEquals(calls.get(), 0);
+
+			execute(query, batch, update, List.of(
+				List.of(value("label", "first")),
+				List.of(value("label", "second"))
+			));
+			Assert.assertEquals(calls.get(), 2);
+
+			execute(query, batch, update, List.of(List.of(value("label", "third"))));
+			Assert.assertEquals(calls.get(), 3);
+			Assert.assertEquals(
+				Query.of("SELECT id FROM sample ORDER BY id")
+					.as(RowParser.int32("id").list(), conn),
+				List.of(1, 2, 3)
+			);
+			Assert.assertEquals(labels(conn), List.of("first", "second", "third"));
+		}
+	}
+
+	@Test
+	public void unusedPreparedQueryDoesNotEvaluateLazyDefaults() throws SQLException {
+		final var calls = new AtomicInteger();
+		try (var conn = connection();
+			var query = INSERT.on(Param.lazyValue("id", calls::incrementAndGet))
+				.prepareQuery(conn))
+		{
+			final var empty = Batch.of(List.of());
+			query.execute(empty);
+			Assert.assertEquals(query.executeUpdate(empty), new int[0]);
+		}
+		Assert.assertEquals(calls.get(), 0);
 	}
 
 	@DataProvider
