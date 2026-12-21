@@ -405,10 +405,18 @@ public final class Query implements Serializable {
 	private PreparedStatement prepare(final Connection conn)
 		throws SQLException
 	{
-		final PreparedStatement stmt = conn.prepareStatement(sql());
-		values.set(paramNames(), stmt);
-		setParams(stmt);
-		return stmt;
+		return prepare(conn.prepareStatement(sql()));
+	}
+
+	private PreparedStatement prepare(final PreparedStatement stmt)
+		throws SQLException
+	{
+		final var result = Value.of(stmt, Statement::close);
+		result.trying(statement -> {
+			values.set(paramNames(), statement);
+			setParams(statement);
+		});
+		return result.get();
 	}
 
 	private void setParams(final Statement stmt) throws SQLException {
@@ -495,14 +503,10 @@ public final class Query implements Serializable {
 	private PreparedStatement prepareInsert(final Connection conn)
 		throws SQLException
 	{
-		final var stmt = conn.prepareStatement(
+		return prepare(conn.prepareStatement(
 			sql.string(),
 			RETURN_GENERATED_KEYS
-		);
-
-		values.set(paramNames(), stmt);
-		setParams(stmt);
-		return stmt;
+		));
 	}
 
 	private static <K> Optional<K> readId(
