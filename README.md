@@ -129,11 +129,11 @@ _By setting the fetch-size, with the `Query.withFetchSize(int)` method, it is po
 
 ### Export selection result to CSV
 
-Sometime it is convenient to export the whole selection result as CSV line.
+Sometimes it is convenient to export the whole selection result as CSV text, including a column header.
 
 ```java
 final var select = Query.of("SELECT * FROM book;");
-final var csv = select.as(ResultSetParser.csvLine(), conn);
+final var csv = select.as(ResultSetParser.csv(), conn);
 System.out.println(csv);
 ```
 

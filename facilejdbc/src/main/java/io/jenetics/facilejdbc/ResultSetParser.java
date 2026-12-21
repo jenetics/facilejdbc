@@ -67,10 +67,10 @@ public interface ResultSetParser<T> {
 
 	/**
 	 * Return a {@link ResultSet} parser, which converts the query result to a
-	 * CSV line.
+	 * CSV text, including a column header.
 	 * {@snippet lang="java":
 	 * final var select = Query.of("SELECT * FROM book;");
-	 * final var csv = select.as(ResultSetParser.csvLine(), conn);
+	 * final var csv = select.as(ResultSetParser.csv(), conn);
 	 * System.out.println(csv);
 	 * }
 	 * The CSV output will look like this:
@@ -81,14 +81,27 @@ public interface ResultSetParser<T> {
 	 * "2","1887-02-04","Der alte Mann und das Meer","B00JM4RD2S","142"
 	 * </pre>
 	 *
-	 * @since 1.3
+	 * @since 3.0
 	 *
 	 * @see RowParser#csvLine()
 	 *
 	 * @return a CSV {@link ResultSet} parser
 	 */
-	static ResultSetParser<String> csvLine() {
+	static ResultSetParser<String> csv() {
 		return CSV::string;
+	}
+
+	/**
+	 * Return a parser which converts the query result to CSV text, including a
+	 * column header.
+	 *
+	 * @return a CSV {@link ResultSet} parser
+	 * @since 1.3
+	 * @deprecated Use {@link #csv()} instead.
+	 */
+	@Deprecated(since = "3.0")
+	static ResultSetParser<String> csvLine() {
+		return csv();
 	}
 
 }
