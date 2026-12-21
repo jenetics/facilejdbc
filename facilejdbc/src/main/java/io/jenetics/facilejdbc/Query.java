@@ -608,7 +608,7 @@ public final class Query implements Serializable {
 	 * @throws SQLException if preparing the query fails
 	 */
 	public PreparedQuery prepareQuery(final Connection conn) throws SQLException {
-		return new PreparedQuery(prepare(conn), paramNames());
+		return new PreparedQuery(prepare(conn), paramNames(), values);
 	}
 
 	@Override
