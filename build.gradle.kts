@@ -70,11 +70,11 @@ subprojects {
 		configure<JavaPluginExtension> {
 			modularity.inferModulePath = true
 
-			sourceCompatibility = JavaVersion.VERSION_21
-			targetCompatibility = JavaVersion.VERSION_21
+			sourceCompatibility = JavaVersion.VERSION_25
+			targetCompatibility = JavaVersion.VERSION_25
 
 			toolchain {
-				languageVersion = JavaLanguageVersion.of(21)
+				languageVersion = JavaLanguageVersion.of(25)
 			}
 		}
 
@@ -156,7 +156,7 @@ fun setupJava(project: Project) {
 		doclet.charSet = "UTF-8"
 		doclet.linkSource(true)
 		doclet.linksOffline(
-			"https://docs.oracle.com/en/java/javase/21/docs/api/",
+			"https://docs.oracle.com/en/java/javase/25/docs/api/",
 			"${project.rootDir}/buildSrc/resources/javadoc/java.se"
 		)
 		doclet.windowTitle = "Jenetics ${project.version}"
@@ -213,7 +213,7 @@ fun snippetPaths(project: Project): String? {
  * The Java compiler XLint flags.
  */
 fun xlint(): String {
-	// See https://docs.oracle.com/en/java/javase/17/docs/specs/man/javac.html
+	// See https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html
 	return listOf(
 		"cast",
 		"auxiliaryclass",
