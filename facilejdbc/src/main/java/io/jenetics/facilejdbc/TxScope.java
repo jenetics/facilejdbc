@@ -1,0 +1,406 @@
+/*
+ * Facile JDBC Library (@__identifier__@).
+ * Copyright (c) @__year__@ Franz Wilhelmstötter
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * Author:
+ *    Franz Wilhelmstötter (franz.wilhelmstoetter@gmail.com)
+ */
+package io.jenetics.facilejdbc;
+
+import static java.util.Objects.requireNonNull;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.SQLFeatureNotSupportedException;
+import java.sql.Savepoint;
+
+/**
+ * A thread-confined transaction scope with explicit completion. Open a root
+ * scope with {@link Transactional#open()}, and call {@link #commit()} only after
+ * all work has succeeded. Closing an uncommitted scope rolls back its work.
+ * {@snippet lang="java":
+ * final Transactional db = dataSource::getConnection;
+ * try (var tx = db.open()) {
+ *     insertOrder(tx.connection());
+ *     try (var inner = tx.open()) {
+ *         insertItems(inner.connection());
+ *         inner.commit();
+ *     }
+ *     tx.commit();
+ * }
+ * }
+ * The root owns the acquired connection. Joined children share their enclosing
+ * unit's rollback-only state; closing one without committing marks that unit
+ * rollback-only, even if its exception is caught. Only the root physically
+ * commits the connection. A savepoint child has an isolated rollback-only state
+ * and can be rolled back while its parent continues.
+ * <p>
+ * Scopes must be closed in reverse opening order and on their opening thread.
+ * Only the innermost active scope permits work. After commit, only close is
+ * permitted, and close is idempotent. Do not retain a scope or its connection
+ * beyond its lifetime. Do not directly commit, roll back, close or change the
+ * autocommit mode of its connection. Consume result streams before committing.
+ * <p>
+ * Reentrant operations on active scopes are rejected while a JDBC lifecycle
+ * operation is in progress on the same transaction, including savepoint
+ * creation, commit and cleanup. Closing an already closed scope or re-entering
+ * close on the scope currently being cleaned up remains a no-op.
+ * <p>
+ * Close cannot detect an exception after commit. Keep commit as the last action
+ * in a scope's try block. A new {@code Transactional.open()} call opens an
+ * independent transaction; nesting is explicit through the active scope.
+ *
+ * @since 3.0
+ */
+public final class TxScope implements AutoCloseable {
+
+	private enum Status { ACTIVE, COMMITTING, COMMITTED, FAILED, CLOSING, CLOSED }
+
+	private static final class Boundary {
+		private Throwable rollbackCause;
+
+		void mark(final Throwable cause) {
+			if (rollbackCause == null) {
+				rollbackCause = cause;
+			}
+		}
+	}
+
+	private static final class Root {
+		private final Connection connection;
+		private final boolean autoCommit;
+		private final Thread owner = Thread.currentThread();
+		private final Boundary boundary = new Boundary();
+		private boolean savepointReleaseSupported = true;
+		private boolean operationInProgress;
+		private TxScope current;
+
+		Root(final Connection connection, final boolean autoCommit) {
+			this.connection = connection;
+			this.autoCommit = autoCommit;
+		}
+	}
+
+	private final Root root;
+	private final TxScope parent;
+	private final Savepoint savepoint;
+	private final Boundary boundary;
+	private Status status = Status.ACTIVE;
+
+	private TxScope(
+		final Root root,
+		final TxScope parent,
+		final Savepoint savepoint,
+		final Boundary boundary
+	) {
+		this.root = root;
+		this.parent = parent;
+		this.savepoint = savepoint;
+		this.boundary = boundary;
+		root.current = this;
+	}
+
+	static TxScope openRoot(final Connection connection) throws SQLException {
+		requireNonNull(connection);
+		try {
+			final boolean autoCommit = connection.getAutoCommit();
+			if (autoCommit) {
+				connection.setAutoCommit(false);
+			}
+			final var root = new Root(connection, autoCommit);
+			return new TxScope(root, null, null, root.boundary);
+		} catch (Throwable failure) {
+			try {
+				connection.close();
+			} catch (Throwable cleanup) {
+				suppress(failure, cleanup);
+			}
+			throw failure;
+		}
+	}
+
+	/**
+	 * Return this scope's connection. The scope must be the innermost active
+	 * scope. Its lifecycle and transaction boundaries remain owned by TxScope.
+	 *
+	 * @return the shared JDBC connection
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         is accessed from another thread, or a lifecycle operation is in progress
+	 */
+	public Connection connection() {
+		checkActive();
+		return root.connection;
+	}
+
+	/**
+	 * Open a joined child. Its commit completes only that child; its uncommitted
+	 * close marks the enclosing root or savepoint unit rollback-only. Close the
+	 * child before using its parent again.
+	 *
+	 * @return a joined child on the same connection
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         is accessed from another thread, or a lifecycle operation is in progress
+	 */
+	public TxScope open() {
+		checkActive();
+		return new TxScope(root, this, null, boundary);
+	}
+
+	/**
+	 * Open a savepoint child on the same connection. Closing it without commit
+	 * rolls back to its savepoint. Its commit releases the
+	 * savepoint without committing the connection. If the driver reports release
+	 * as unsupported with {@link SQLFeatureNotSupportedException}, release is
+	 * deferred to transaction completion and is not attempted again within this
+	 * root scope. A caught child failure can therefore be recovered from by the
+	 * parent.
+	 * Rolled-back savepoints are left to transaction completion for cleanup;
+	 * drivers differ in whether rollback invalidates the JDBC savepoint object.
+	 * <p>
+	 * JDBC savepoint creation and rollback support are required. Except for
+	 * unsupported release, any savepoint setup or cleanup failure makes the
+	 * entire transaction rollback-only, even if caught.
+	 *
+	 * @return a savepoint child
+	 * @throws SQLException if savepoint creation fails or is unsupported
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         is accessed from another thread, or a lifecycle operation is in progress
+	 */
+	public TxScope openSavepoint() throws SQLException {
+		checkActive();
+		root.operationInProgress = true;
+		try {
+			return new TxScope(root, this, root.connection.setSavepoint(), new Boundary());
+		} catch (Throwable failure) {
+			root.boundary.mark(failure);
+			throw failure;
+		} finally {
+			root.operationInProgress = false;
+		}
+	}
+
+	/**
+	 * Complete this scope successfully. A root commits the connection; a joined
+	 * child records successful completion; a savepoint child releases its
+	 * savepoint if supported, otherwise deferring release to transaction completion.
+	 * Children must already be closed. After this call, only close is
+	 * permitted. If completion fails, close must still be called to clean up.
+	 *
+	 * @throws SQLException if the unit is rollback-only or JDBC completion fails
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         is accessed from another thread, or a lifecycle operation is in progress
+	 */
+	public void commit() throws SQLException {
+		checkActive();
+		final Throwable cause = boundary.rollbackCause != null
+			? boundary.rollbackCause : root.boundary.rollbackCause;
+		if (cause != null) {
+			status = Status.FAILED;
+			throw new SQLException("Transaction scope is marked rollback-only.", cause);
+		}
+		status = Status.COMMITTING;
+		root.operationInProgress = true;
+		try {
+			if (parent == null) {
+				root.connection.commit();
+			} else if (savepoint != null) {
+				releaseSavepoint();
+			}
+			status = Status.COMMITTED;
+		} catch (Throwable failure) {
+			status = Status.FAILED;
+			root.boundary.mark(failure);
+			throw failure;
+		} finally {
+			root.operationInProgress = false;
+		}
+	}
+
+	private void releaseSavepoint() throws SQLException {
+		if (root.savepointReleaseSupported) {
+			try {
+				root.connection.releaseSavepoint(savepoint);
+			} catch (SQLFeatureNotSupportedException unsupported) {
+				root.savepointReleaseSupported = false;
+			}
+		}
+	}
+
+	/**
+	 * Close this scope. Uncommitted roots roll back, uncommitted joined children
+	 * mark their unit rollback-only, and uncommitted savepoint children roll back
+	 * to their savepoint. The root always attempts to close its owned
+	 * connection, preserving the first cleanup failure and suppressing others.
+	 * <p>
+	 * The root restores the connection's original autocommit mode after a
+	 * successful commit or rollback. If rollback fails, autocommit is not enabled,
+	 * since doing so could commit unresolved changes. A failure during cleanup
+	 * after commit does not undo that commit. Closing an already closed scope or
+	 * re-entering close during its cleanup performs no work. Other reentrant scope
+	 * operations during savepoint creation, commit or cleanup are rejected.
+	 * If a root is closed with children still open, it aborts the transaction,
+	 * invalidates those children, closes the connection and reports the ordering
+	 * violation. Closing a non-root out of order is rejected without cleanup.
+	 *
+	 * @throws SQLException if JDBC cleanup fails
+	 * @throws IllegalStateException if another scope must be closed first,
+	 *         this method is called from another thread, or a lifecycle operation
+	 *         is already in progress
+	 */
+	@Override
+	public void close() throws SQLException {
+		checkOwner();
+		if (status == Status.CLOSING || status == Status.CLOSED) {
+			return;
+		}
+		checkIdle();
+		if (parent == null && root.current != this) {
+			abortOpenChildren();
+		}
+		checkCurrent();
+		final boolean committed = status == Status.COMMITTED;
+		status = Status.CLOSING;
+		root.operationInProgress = true;
+		try {
+			if (parent == null) {
+				closeRoot(committed);
+			} else if (savepoint != null) {
+				closeSavepoint(committed);
+			} else if (!committed) {
+				boundary.mark(new SQLException("Joined scope closed without commit."));
+			}
+		} finally {
+			status = Status.CLOSED;
+			root.current = parent;
+			root.operationInProgress = false;
+		}
+	}
+
+	private void abortOpenChildren() throws SQLException {
+		final var failure = new IllegalStateException(
+			"Root scope closed with open children; transaction aborted."
+		);
+		for (var child = root.current; child != this; child = child.parent) {
+			child.status = Status.CLOSED;
+		}
+		status = Status.CLOSING;
+		root.operationInProgress = true;
+		try {
+			closeRoot(false);
+		} catch (Throwable cleanup) {
+			suppress(failure, cleanup);
+		} finally {
+			status = Status.CLOSED;
+			root.current = null;
+			root.operationInProgress = false;
+		}
+		throw failure;
+	}
+
+	private void closeRoot(final boolean committed) throws SQLException {
+		Throwable failure = null;
+		boolean resolved = committed;
+		if (!resolved) {
+			try {
+				root.connection.rollback();
+				resolved = true;
+			} catch (Throwable error) {
+				failure = error;
+			}
+		}
+		if (resolved && root.autoCommit) {
+			try {
+				root.connection.setAutoCommit(true);
+			} catch (Throwable error) {
+				failure = append(failure, error);
+			}
+		}
+		try {
+			root.connection.close();
+		} catch (Throwable error) {
+			failure = append(failure, error);
+		}
+		raise(failure);
+	}
+
+	private void closeSavepoint(final boolean committed) throws SQLException {
+		Throwable failure = null;
+		if (!committed) {
+			try {
+				root.connection.rollback(savepoint);
+			} catch (Throwable error) {
+				failure = error;
+			}
+		}
+		if (failure != null) {
+			root.boundary.mark(failure);
+		}
+		raise(failure);
+	}
+
+	private void checkOwner() {
+		if (Thread.currentThread() != root.owner) {
+			throw new IllegalStateException("Transaction scope belongs to another thread.");
+		}
+	}
+
+	private void checkCurrent() {
+		if (root.current != this) {
+			throw new IllegalStateException("Transaction scopes must be used and closed in reverse opening order.");
+		}
+	}
+
+	private void checkActive() {
+		checkOwner();
+		checkIdle();
+		if (status != Status.ACTIVE) {
+			throw new IllegalStateException("Transaction scope is no longer active.");
+		}
+		checkCurrent();
+	}
+
+	private void checkIdle() {
+		if (root.operationInProgress) {
+			throw new IllegalStateException("Transaction lifecycle operation is already in progress.");
+		}
+	}
+
+	private static Throwable append(final Throwable failure, final Throwable error) {
+		if (failure == null) {
+			return error;
+		}
+		suppress(failure, error);
+		return failure;
+	}
+
+	private static void suppress(final Throwable failure, final Throwable error) {
+		if (failure != error) {
+			failure.addSuppressed(error);
+		}
+	}
+
+	private static void raise(final Throwable failure) throws SQLException {
+		if (failure instanceof SQLException error) {
+			throw error;
+		} else if (failure instanceof RuntimeException error) {
+			throw error;
+		} else if (failure instanceof Error error) {
+			throw error;
+		} else if (failure != null) {
+			throw new SQLException(failure);
+		}
+	}
+
+}

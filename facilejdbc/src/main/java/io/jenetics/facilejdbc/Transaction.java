@@ -45,12 +45,16 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  * given connection is performed. For code {@code blocks} without return values,
  * the {@link #accept(SqlConsumer)} method is used.
  *
+ * @deprecated Use {@link Transactional#open()} and explicit {@link TxScope} scopes.
+ *         This legacy API does not support safe transaction nesting.
+ *
  * @see Transactional
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 1.1
  * @since 1.1
  */
+@Deprecated(since = "3.0")
 @FunctionalInterface
 public interface Transaction {
 
@@ -64,12 +68,14 @@ public interface Transaction {
 	 * );
 	 * }
 	 *
+	 * @deprecated Use {@link Transactional#open()} and {@link TxScope#commit()}.
 	 * @param block the SQL function which is executed within a DB transaction
 	 * @param <T> the returned data type
 	 * @return the result of the given SQL {@code block}
 	 * @throws SQLException it the execution of the SQL block fails. In this
 	 *         case, a rollback is performed.
 	 */
+	@Deprecated(since = "3.0")
 	<T> T apply(final SqlFunction<? super Connection, ? extends T> block)
 		throws SQLException;
 
@@ -83,10 +89,12 @@ public interface Transaction {
 	 * );
 	 * }
 	 *
+	 * @deprecated Use {@link Transactional#open()} and {@link TxScope#commit()}.
 	 * @param block the SQL function which is executed within a DB transaction
 	 * @throws SQLException it the execution of the SQL block fails. In this
 	 *         case, a rollback is performed.
 	 */
+	@Deprecated(since = "3.0")
 	default void accept(final SqlConsumer<? super Connection> block)
 		throws SQLException
 	{
@@ -121,6 +129,8 @@ public interface Transaction {
 	 * {@link Transaction} implementation, returned by the
 	 * {@link Transactional#transaction()} interface.
 	 *
+	 * @deprecated Use {@link Transactional#open()} and {@link TxScope}. This
+	 *         method does not support safe nesting and commits the connection.
 	 * @param conn the connection used in this transaction. The connection is
 	 *        not closed by this method. Only <em>committed</em> or
 	 *        <em>rolled back</em>.
@@ -130,6 +140,7 @@ public interface Transaction {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 * @throws SQLException if the transaction fails
 	 */
+	@Deprecated(since = "3.0")
 	static <T> T txm(final Connection conn, final SqlSupplier<? extends T> block)
 		throws SQLException
 	{
