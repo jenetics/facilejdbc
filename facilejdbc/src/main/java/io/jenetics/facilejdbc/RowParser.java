@@ -814,7 +814,11 @@ public interface RowParser<T> {
 	/**
 	 * Return a row parser which converts a DB row into a CSV row. This parser
 	 * can be used for exporting a huge amount of data into a file. The
-	 * following example shows how to stream a DB result into a file.
+	 * value formatting follows {@link ResultSetParser#csv()}, including Base64
+	 * for binary values and text extraction for CLOBs. The returned row has no
+	 * header or record terminator.
+	 * <p>
+	 * The following example shows how to stream a DB result into a file.
 	 * {@snippet lang="java":
 	 * final var select = Query.of("SELECT * FROM book ORDER BY id;");
 	 * try (var lines = select.as(RowParser.csvLine().stream(), conn);
@@ -840,13 +844,14 @@ public interface RowParser<T> {
 	 *
 	 * @since 1.3
 	 *
-	 * @see ResultSetParser#csvLine()
+	 * @see ResultSetParser#csv()
 	 * @see #ofColumns(Function)
 	 *
 	 * @return a row parser which converts a DB row into a CSV row
 	 */
 	static RowParser<String> csvLine() {
-		return ofColumns(CSV::join);
+		final RowParser<Object[]> columns = ofColumns(Function.identity());
+		return (row, conn) -> CSV.join(columns.parse(row, conn));
 	}
 
 	/**

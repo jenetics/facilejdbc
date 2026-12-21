@@ -249,11 +249,12 @@ public class TestDbTest {
 	}
 
 	@Test(dependsOnMethods = "selectEmptyStream")
+	@SuppressWarnings("deprecation")
 	public void selectToCSV() throws SQLException {
 		try (var tx = db.open()) {
 			final var conn = tx.connection();
 			final var select = Query.of("SELECT * FROM book ORDER BY id;");
-			final var csv = select.as(ResultSetParser.csvLine(), conn);
+			final var csv = select.as(ResultSetParser.csv(), conn);
 
 			final var expected = """
 				"ID","PUBLISHED_AT","TITLE","LANGUAGE","ISBN","PAGES"
@@ -262,8 +263,8 @@ public class TestDbTest {
 				"2","1887-02-04","Der alte Mann und das Meer","german","B00JM4RD2S","142"
 				""";
 			assertThat(csv).isEqualToIgnoringNewLines(expected);
-			tx.commit();
-		}
+			assertThat(select.as(ResultSetParser.csvLine(), conn)).isEqualTo(csv);
+		};
 	}
 
 	@Test(dependsOnMethods = "insertAndSelectAuthor")

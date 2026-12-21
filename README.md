@@ -129,11 +129,11 @@ _By setting the fetch-size, with the `Query.withFetchSize(int)` method, it is po
 
 ### Export selection result to CSV
 
-Sometime it is convenient to export the whole selection result as CSV line.
+Sometimes it is convenient to export the whole selection result as CSV text, including a column header.
 
 ```java
 final var select = Query.of("SELECT * FROM book;");
-final var csv = select.as(ResultSetParser.csvLine(), conn);
+final var csv = select.as(ResultSetParser.csv(), conn);
 System.out.println(csv);
 ```
 
@@ -145,6 +145,8 @@ The printed CSV string will look like the following example.
 "1","1945-01-04","Database Design for Mere Mortals","978-0321884497","654"
 "2","1887-02-04","Der alte Mann und das Meer","B00JM4RD2S","142"
 ```
+
+Both CSV APIs encode `byte[]` and BLOB values as Base64 without line wrapping; for example, the bytes `00 01 FF` become `"AAH/"`. CLOB and NCLOB values are read as text, with commas, quotes and line breaks escaped using the same CSV rules as ordinary strings. SQL NULL produces an unquoted empty field, while empty text or binary values produce `""`.
 
 For a big result set it is possible to lazily stream the selected rows into a file.
 
@@ -544,6 +546,26 @@ Use the scoped connection only within its lifetime. Do not directly commit, roll
 The `Transaction` interface and its methods, plus `Transactional.transaction()` and `Transactional.txm(...)`, are deprecated since 3.0 and retained for compatibility. Their existing callback behavior and legacy strategy overrides remain unchanged. The new `open()` API does not invoke `txm` overrides. Do not mix the legacy transaction helpers with a `TxScope` connection; migrate callback bodies into a try-with-resources scope with an explicit final `commit()`.
 
 ## Release notes
+
+### [3.0.0](https://github.com/jenetics/facilejdbc/milestone/10) (unreleased)
+
+#### Improvements
+
+* [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
+* [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.
+* [#61](https://github.com/jenetics/facilejdbc/issues/61) ([#60](https://github.com/jenetics/facilejdbc/issues/60), duplicate): Update the build system to Gradle 9.9.4 and refresh library dependencies.
+* [#64](https://github.com/jenetics/facilejdbc/issues/64): Remove the deprecated `RowParser.of(Class)` method. Use `RowParser.record(Class)` instead.
+* [#67](https://github.com/jenetics/facilejdbc/issues/67): Add `ResultSetParser.csv()` for whole-result CSV export and deprecate `ResultSetParser.csvLine()`.
+* [#71](https://github.com/jenetics/facilejdbc/issues/71): Ignore parameter-like text inside SQL line comments and nested block comments, preserving the comment text.
+* [#72](https://github.com/jenetics/facilejdbc/issues/72): Support parallel result streams by parsing rows before splitting them into batches. JDBC reads and row parsing remain sequential; downstream processing can run in parallel.
+
+#### Bug
+
+* [#69](https://github.com/jenetics/facilejdbc/issues/69): Close prepared statements when parameter binding or statement configuration fails, preserving the original exception.
+* [#70](https://github.com/jenetics/facilejdbc/issues/70): Clear prepared statement parameters before each row and reapply query defaults, preventing reuse of previous row values. Evaluate lazy defaults only during execution.
+* [#73](https://github.com/jenetics/facilejdbc/issues/73): Round positive fractional query timeouts up to whole seconds and reject negative or oversized durations, preventing truncation or overflow from disabling the timeout.
+* [#74](https://github.com/jenetics/facilejdbc/issues/74): Replace the entire value list and placeholder count when rebinding a multi-value parameter. The last binding wins, and superseded lazy bindings are not evaluated.
+* [#75](https://github.com/jenetics/facilejdbc/issues/75): Use standard SQL quote doubling and recognize only `\:` as an escape sequence outside quoted text and comments. Other backslashes are preserved, so trailing backslashes in strings no longer hide following parameters.
 
 ### [2.1.1](https://github.com/jenetics/facilejdbc/releases/tag/v2.1.1)
 
