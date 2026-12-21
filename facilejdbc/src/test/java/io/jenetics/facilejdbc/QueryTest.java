@@ -53,6 +53,20 @@ public class QueryTest {
 	}
 
 	@Test
+	public void bindsParametersOutsideComments() throws SQLException {
+		final var query = Query.of("""
+			/* :ignored */ SELECT :id -- :ignored
+			, :name /* /* :nested */ :ignored */ , :id
+			""")
+			.on(value("id", 7), value("name", "Alice"));
+		final var conn = new MockConnection();
+
+		query.execute(conn);
+
+		Assert.assertEquals(conn.stmt.data, Map.of(1, 7, 2, "Alice", 3, 7));
+	}
+
+	@Test
 	public void paramSql() {
 		final String sql = "SELECT * FROM table WHERE id = :id AND name = :name";
 		final Query query = Query.of(sql);

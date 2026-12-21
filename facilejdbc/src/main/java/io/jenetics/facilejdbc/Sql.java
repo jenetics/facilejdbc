@@ -41,8 +41,10 @@ import java.util.stream.Stream;
 /**
  * Internal representation of an SQL query string. This parses the structure of
  * the SQL string, respectively finds the query parameters. A query parameter
- * starts with a colon ':' and contains of one or more Word-Character, as
- * defined by \W ([a-zA-Z_0-9]) in the Regex syntax.
+ * starts with a colon ':' followed by one or more ASCII letters, digits or
+ * underscores. Parameter names must also be valid Java identifiers. Quoted
+ * strings, quoted identifiers, line comments and nested block comments are
+ * preserved without interpreting their contents as parameters.
  * {@snippet lang="java":
  * private static final Sql SELECT = Sql.of("""
  *     SELECT * FROM person
@@ -68,11 +70,7 @@ final class Sql {
 
 	private record Param(int index, String name){}
 
-	private static final Pattern PARAM_PATTERN = Pattern.compile("""
-		(?<!:):\\w+\\b(?=(?:[^"'\\\\]*\
-		(?:\\\\.|(["'])(?:(?:(?!\\\\|\\1).)*\\\\.)*\
-		(?:(?!\\\\|\\1).)*\\1))*[^"']*$)"""
-	);
+	private static final Pattern PARAM_PATTERN = Pattern.compile(":\\w+\\b");
 
 	private final String string;
 	private final List<Param> params;
@@ -215,13 +213,29 @@ final class Sql {
 		final var parsed = new StringBuilder();
 
 		final Matcher matcher = PARAM_PATTERN.matcher(sql);
-		while (matcher.find()) {
-			final String name = matcher.group().substring(1);
-			matcher.appendReplacement(parsed, "?");
-			final int index = parsed.length();
-			params.add(new Param(index, name));
+		int index = 0;
+		while (index < sql.length()) {
+			final char ch = sql.charAt(index);
+			int end = index + 1;
+
+			if (ch == '\'' || ch == '"') {
+				end = quotedEnd(sql, index);
+			} else if (sql.startsWith("--", index)) {
+				end = lineCommentEnd(sql, index);
+			} else if (sql.startsWith("/*", index)) {
+				end = blockCommentEnd(sql, index);
+			} else if (ch == ':' && (index == 0 || sql.charAt(index - 1) != ':') &&
+				matcher.region(index, sql.length()).lookingAt())
+			{
+				parsed.append('?');
+				params.add(new Param(parsed.length(), matcher.group().substring(1)));
+				index = matcher.end();
+				continue;
+			}
+
+			parsed.append(sql, index, end);
+			index = end;
 		}
-		matcher.appendTail(parsed);
 
 		final var invalid = params.stream()
 			.map(p -> p.name)
@@ -235,6 +249,51 @@ final class Sql {
 		}
 
 		return new Sql(parsed.toString(), params);
+	}
+
+	private static int quotedEnd(final String sql, final int start) {
+		final char quote = sql.charAt(start);
+		int end = start + 1;
+		while (end < sql.length()) {
+			final char ch = sql.charAt(end++);
+			if (ch == '\\' && end < sql.length()) {
+				++end;
+			} else if (ch == quote) {
+				if (end < sql.length() && sql.charAt(end) == quote) {
+					++end;
+				} else {
+					break;
+				}
+			}
+		}
+		return end;
+	}
+
+	private static int lineCommentEnd(final String sql, final int start) {
+		int end = start + 2;
+		while (end < sql.length() &&
+			sql.charAt(end) != '\n' && sql.charAt(end) != '\r')
+		{
+			++end;
+		}
+		return end;
+	}
+
+	private static int blockCommentEnd(final String sql, final int start) {
+		int depth = 1;
+		int end = start + 2;
+		while (end < sql.length() && depth > 0) {
+			if (sql.startsWith("/*", end)) {
+				++depth;
+				end += 2;
+			} else if (sql.startsWith("*/", end)) {
+				--depth;
+				end += 2;
+			} else {
+				++end;
+			}
+		}
+		return end;
 	}
 
 	private static boolean isIdentifier(final String name) {

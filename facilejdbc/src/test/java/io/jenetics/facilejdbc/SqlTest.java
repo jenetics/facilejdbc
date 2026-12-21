@@ -84,6 +84,74 @@ public class SqlTest {
 		};
 	}
 
+	@Test(dataProvider = "comments")
+	public void parsesParametersOutsideComments(
+		final String input,
+		final List<String> names,
+		final String expected
+	) {
+		final var sql = Sql.of(input);
+
+		Assert.assertEquals(sql.paramNames(), names);
+		Assert.assertEquals(sql.string(), expected);
+		Assert.assertEquals(sql.sql(), input);
+	}
+
+	@DataProvider
+	public Object[][] comments() {
+		return new Object[][] {
+			{"-- :ignored", List.of(), "-- :ignored"},
+			{":id -- :ignored", List.of("id"), "? -- :ignored"},
+			{"-- :ignored\n:id", List.of("id"), "-- :ignored\n?"},
+			{"-- :ignored\r:id", List.of("id"), "-- :ignored\r?"},
+			{"-- :ignored\r\n:id", List.of("id"), "-- :ignored\r\n?"},
+			{":a--:ignored\n:b", List.of("a", "b"), "?--:ignored\n?"},
+			{"/* :ignored */", List.of(), "/* :ignored */"},
+			{":a/* :ignored\n:also_ignored */:b", List.of("a", "b"),
+				"?/* :ignored\n:also_ignored */?"},
+			{"/* :a /* :b */ :c */ :id", List.of("id"),
+				"/* :a /* :b */ :c */ ?"},
+			{"/* /* /* :a */ :b */ :c */ :id", List.of("id"),
+				"/* /* /* :a */ :b */ :c */ ?"},
+			{"/* -- :ignored\n */ :id", List.of("id"),
+				"/* -- :ignored\n */ ?"},
+			{"-- /* :ignored\n:id", List.of("id"), "-- /* :ignored\n?"},
+			{"/* ' \" :ignored */ :id", List.of("id"),
+				"/* ' \" :ignored */ ?"},
+			{"-- ' \" :ignored\n:id", List.of("id"), "-- ' \" :ignored\n?"},
+			{"SELECT '-- :ignored', '/* :ignored */', :id", List.of("id"),
+				"SELECT '-- :ignored', '/* :ignored */', ?"},
+			{"SELECT \"-- :ignored\", \"/* :ignored */\", :id", List.of("id"),
+				"SELECT \"-- :ignored\", \"/* :ignored */\", ?"},
+			{"SELECT 'it''s /* :ignored */', :id", List.of("id"),
+				"SELECT 'it''s /* :ignored */', ?"},
+			{"SELECT \"a\"\"-- :ignored\", :id", List.of("id"),
+				"SELECT \"a\"\"-- :ignored\", ?"},
+			{"SELECT 'it\\'s -- :ignored', :id", List.of("id"),
+				"SELECT 'it\\'s -- :ignored', ?"},
+			{":id /* :ignored", List.of("id"), "? /* :ignored"},
+			{":id /* /* :ignored */ :also_ignored", List.of("id"),
+				"? /* /* :ignored */ :also_ignored"},
+			{":id/**/::integer -- :ignored", List.of("id"),
+				"?/**/::integer -- :ignored"}
+		};
+	}
+
+	@Test
+	public void expandsParametersWithoutChangingComments() {
+		final var sql = Sql.of(
+			"/* :ids /* :ids */ */ id IN(:ids) -- :ids\nOR id IN(:ids)"
+		).expand("ids", 2);
+
+		Assert.assertEquals(sql.string(),
+			"/* :ids /* :ids */ */ id IN(?,?) -- :ids\nOR id IN(?,?)");
+		Assert.assertEquals(sql.paramNames(),
+			List.of("ids[0]", "ids[1]", "ids[0]", "ids[1]"));
+		Assert.assertEquals(sql.sql(),
+			"/* :ids /* :ids */ */ id IN(:ids[0],:ids[1]) -- :ids\n" +
+				"OR id IN(:ids[0],:ids[1])");
+	}
+
 	@Test
 	public void expand() {
 		final var sql = Sql.of(":ids SELECT * FROM book WHERE id IN(:ids) or foo(:at) or id IN(:ids) ;");

@@ -642,6 +642,10 @@ public final class Query implements Serializable {
 	 * );
 	 * }
 	 *
+	 * Named parameters inside SQL line comments, nested block comments, string
+	 * literals and quoted identifiers are ignored. Their text is preserved in
+	 * the prepared SQL string.
+	 *
 	 * @param sql the SQL string of the created query
 	 * @return a new query object from the given SQL string
 	 * @throws NullPointerException if the given SQL string is {@code null}
