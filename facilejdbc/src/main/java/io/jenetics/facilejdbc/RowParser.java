@@ -357,6 +357,12 @@ public interface RowParser<T> {
 	 * closes the underlying {@link ResultSet} and {@link java.sql.Statement}.
 	 * While consuming the result {@link Stream}, possible {@link SQLException}s
 	 * are wrapped into {@link UncheckedSQLException}s.
+	 * <p>
+	 * The returned stream is sequential by default. Calling {@link Stream#parallel()}
+	 * enables parallel processing of parsed values. Cursor access and row parsing
+	 * remain sequential; each row is parsed before the cursor advances. The parser
+	 * must return values that can be used independently of the current cursor
+	 * position. Parallel processing can read ahead to buffer batches of values.
 	 * {@snippet lang="java":
 	 * static final RowParser<Book> PARSER = RowParser.record(Book.class);
 	 * final var select = Query.of("SELECT * FROM book;");
@@ -375,19 +381,12 @@ public interface RowParser<T> {
 	 */
 	default ResultSetParser<Stream<T>> stream() {
 		return (rs, conn) -> {
-			final var spliterator = spliteratorUnknownSize(
-				new RowIterator(rs),
+			final Spliterator<T> spliterator = spliteratorUnknownSize(
+				new RowIterator<>(rs, conn, this),
 				Spliterator.ORDERED
 			);
 
-			return StreamSupport.stream(spliterator, false)
-				.map(r -> {
-					try {
-						return parse(r, conn);
-					} catch (SQLException e) {
-						throw new UncheckedSQLException(e);
-					}
-				});
+			return StreamSupport.stream(spliterator, false);
 		};
 	}
 

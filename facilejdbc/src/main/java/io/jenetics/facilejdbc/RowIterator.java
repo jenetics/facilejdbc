@@ -21,29 +21,39 @@ package io.jenetics.facilejdbc;
 
 import static java.util.Objects.requireNonNull;
 
+import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
 
 /**
- * Converts the cursor like {@link ResultSet} into a {@link Row} iterator.
+ * Converts the cursor like {@link ResultSet} into an iterator of parsed values.
+ * Each row is parsed before the iterator advances the cursor again.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 1.3
  * @since 1.3
  */
-final class RowIterator implements Iterator<Row> {
+final class RowIterator<T> implements Iterator<T> {
 
 	private final ResultSet rs;
 	private final Row row;
+	private final Connection conn;
+	private final RowParser<? extends T> parser;
 
 	private boolean hasNext = false;
 	private boolean finished = false;
 
-	RowIterator(final ResultSet rs) {
+	RowIterator(
+		final ResultSet rs,
+		final Connection conn,
+		final RowParser<? extends T> parser
+	) {
 		this.rs = requireNonNull(rs);
 		row = ResultSetRow.of(rs);
+		this.conn = conn;
+		this.parser = requireNonNull(parser);
 	}
 
 	@Override
@@ -61,12 +71,16 @@ final class RowIterator implements Iterator<Row> {
 	}
 
 	@Override
-	public Row next() {
+	public T next() {
 		if (!hasNext()) {
 			throw new NoSuchElementException();
 		}
 
 		hasNext = false;
-		return row;
+		try {
+			return parser.parse(row, conn);
+		} catch (SQLException e) {
+			throw new UncheckedSQLException(e);
+		}
 	}
 }

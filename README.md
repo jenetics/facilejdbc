@@ -123,6 +123,8 @@ try (var persons = select.as(PARSER.stream(), conn)) {
 
 It's important to _close_ the returned `Stream`, which will close the underlying `ResultSet` and `PreparedStatement`. Every `SQLException`, thrown while fetching the data from the DB, will be wrapped in an `UncheckedSQLException`.
 
+Call `persons.parallel()` to process parsed results in parallel. JDBC cursor access and row parsing remain sequential; parsed values are buffered in batches for parallel processing. The parser must produce values that can be used independently of the current cursor position. Keep the stream in a try-with-resources block when processing it in parallel.
+
 _By setting the fetch-size, with the `Query.withFetchSize(int)` method, it is possible to control the amount of data fetched at once by the JDBC driver._
 
 ### Export selection result to CSV
