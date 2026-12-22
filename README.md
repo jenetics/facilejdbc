@@ -364,8 +364,9 @@ executions and attempts to close it during execution throw `IllegalStateExceptio
 Use a separate prepared query for nested work. A binding or iteration failure
 with rows queued in the current chunk invalidates the prepared query, even if
 the driver clears the batch successfully. Prepare a new query before retrying.
-If binding fails before the first row of a chunk is queued, successful cleanup
-allows reuse. A failed batch cleanup always invalidates the query.
+If binding fails before the first call to `addBatch()` in a chunk, successful
+cleanup allows reuse. A driver failure in `addBatch()`, `executeBatch()` or
+`clearBatch()` always invalidates the prepared query.
 
 `execute(batch, conn)` and `executeUpdate(batch, conn)` execute each row
 immediately. Use them when binding one row depends on a previous row's
@@ -714,11 +715,15 @@ try (TxScope outer = db.open()) {
 
 Binding supplies context only: `call` and `run` do not commit, close or alter rollback-only state. Exceptions propagate unchanged and unbind the context. Existing joined-scope and savepoint rules still apply when an uncommitted scope closes. Consume result streams and use and close prepared queries inside the bound operation, before completing the transaction.
 
-During an implicit query, callbacks can execute nested queries on the same
-connection. Opening a child scope, committing or closing a scope in that
-transaction throws `IllegalStateException` until the query returns or throws.
-This also applies during execution of a `PreparedQuery` created with
-`prepareQuery()` inside the bound operation.
+While a query uses the bound connection, callbacks can execute nested queries
+on that connection. Opening a child scope, committing or closing a scope in
+that transaction throws `IllegalStateException` until execution finishes.
+This guard also applies when you explicitly pass the same connection instance,
+including when executing an explicitly prepared statement.
+
+A `PreparedQuery` created with `prepareQuery()` requires its original `TxScope`
+to be bound and active at execution time. Executing it with a different scope
+bound or with no binding throws `IllegalStateException` before binding any rows.
 
 Implicit Query execution is restricted to the scope's opening thread. Ordinary executor tasks and newly started threads do not inherit this binding, and inherited bindings do not bypass scope ownership checks. Parallel stream callbacks should process detached values and must not issue implicit queries on the owning connection.
 

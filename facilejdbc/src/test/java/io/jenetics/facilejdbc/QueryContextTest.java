@@ -249,6 +249,32 @@ public class QueryContextTest {
 	}
 
 	@Test
+	public void implicitPreparedQueryRequiresItsOriginalBinding() throws SQLException {
+		try (var db = new Database("outer"); var other = new Database("inner");
+			var outer = db.source.open(); var inner = other.source.open();
+			var prepared = outer.call(INSERT::prepareQuery))
+		{
+			final var calls = new AtomicInteger();
+			final var label = Param.lazyValue("label", () -> {
+				calls.incrementAndGet();
+				return currentMarker();
+			});
+			final var batch = Batch.of(List.of(label));
+			Assert.expectThrows(IllegalStateException.class, () -> prepared.executeBatch(batch));
+			outer.run(() -> {
+				inner.run(() -> {
+					Assert.expectThrows(IllegalStateException.class, () -> prepared.executeBatch(batch));
+					Assert.expectThrows(IllegalStateException.class, () -> prepared.executeUpdate(label));
+				});
+				Assert.assertEquals(calls.get(), 0);
+				Assert.assertEquals(prepared.executeBatch(batch), new int[]{1});
+				Assert.assertEquals(LABELS.as(RowParser.string(1).list()), List.of("outer"));
+			});
+			Assert.assertEquals(calls.get(), 1);
+		}
+	}
+
+	@Test
 	public void nestedQueryCannotReleaseBatchGuardBeforeLaterChunkFailure() throws SQLException {
 		final var failure = new SQLException("Third row failed");
 		try (var db = new Database("nested")) {

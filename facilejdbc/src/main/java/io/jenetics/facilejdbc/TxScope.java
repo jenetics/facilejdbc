@@ -27,7 +27,6 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
 import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
-import io.jenetics.facilejdbc.function.SqlFunction;
 import io.jenetics.facilejdbc.function.SqlRunnable;
 import io.jenetics.facilejdbc.function.SqlSupplier;
 
@@ -73,7 +72,7 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  * change transaction completion or rollback-only state; commit and close remain
  * explicit. Opening a child requires its own call or run to use implicit queries
  * while that child is active.
- * During an implicit query, callbacks may run nested queries but cannot
+ * During a query using the bound connection, callbacks may run nested queries but cannot
  * open a child, commit or close a scope in the same transaction. This also
  * applies when executing a prepared query created by {@link Query#prepareQuery()}.
  *
@@ -251,10 +250,14 @@ public final class TxScope implements AutoCloseable {
 		return () -> --root.activeQueries;
 	}
 
-	<T> T execute(final SqlFunction<Connection, T> action) throws SQLException {
-		try (var _ = beginQuery()) {
-			return action.apply(root.connection);
+	static ExtendedCloseable<RuntimeException> guard(final Connection conn) {
+		if (CURRENT.isBound()) {
+			final var scope = CURRENT.get();
+			if (scope.root.connection == conn) {
+				return scope.beginQuery();
+			}
 		}
+		return null;
 	}
 
 	/**

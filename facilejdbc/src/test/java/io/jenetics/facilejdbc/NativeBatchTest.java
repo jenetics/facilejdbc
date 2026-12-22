@@ -214,6 +214,60 @@ public class NativeBatchTest {
 		}
 	}
 
+	@Test(dataProvider = "databases")
+	public void explicitBatchGuardsMatchingBoundConnection(final boolean postgres) throws SQLException {
+		try (var tx = database(postgres).open()) {
+			final var conn = tx.connection();
+			final var label = Param.lazyValue("label", () -> {
+				assertBoundariesBlocked(tx);
+				return "explicit";
+			});
+			try (var prepared = INSERT.prepareQuery(conn)) {
+				tx.run(() -> {
+					prepared.executeBatch(Batch.of(List.of(value("id", 1), label)));
+					INSERT.executeBatch(Batch.of(List.of(value("id", 2), label)), 1, conn);
+					INSERT.on(value("id", 3), label).executeUpdate(conn);
+				});
+			}
+			Assert.assertEquals(Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list(), conn), List.of(1, 2, 3));
+			tx.commit();
+		}
+	}
+
+	@DataProvider
+	public Object[][] uncertainBatchOperations() {
+		return new Object[][] {{"addBatch"}, {"executeBatch"}};
+	}
+
+	@Test(dataProvider = "uncertainBatchOperations")
+	public void driverFailureInvalidatesDespiteSuccessfulClear(final String operation)
+		throws SQLException
+	{
+		final var failure = new SQLException("Driver failed in " + operation);
+		final var calls = new ArrayList<String>();
+		final var statement = (PreparedStatement)Proxy.newProxyInstance(
+			PreparedStatement.class.getClassLoader(), new Class<?>[]{PreparedStatement.class},
+			(_, method, _) -> {
+				calls.add(method.getName());
+				if (method.getName().equals(operation)) {
+					throw failure;
+				}
+				return null;
+			}
+		);
+		try (var query = new PreparedQuery(statement, List.of(), ParamValues.EMPTY)) {
+			final var batch = Batch.of(List.of(List.<SingleParam>of()));
+			Assert.assertSame(Assert.expectThrows(SQLException.class,
+				() -> query.executeBatch(batch)), failure);
+			Assert.assertEquals(calls.subList(calls.size() - 2, calls.size()),
+				List.of("clearBatch", "close"));
+			final int count = calls.size();
+			assertExecutionBlocked(query);
+			Assert.assertEquals(calls.size(), count);
+		}
+	}
+
 	private static void assertBoundariesBlocked(final TxScope tx) {
 		Assert.expectThrows(IllegalStateException.class, tx::commit);
 		Assert.expectThrows(IllegalStateException.class, tx::open);

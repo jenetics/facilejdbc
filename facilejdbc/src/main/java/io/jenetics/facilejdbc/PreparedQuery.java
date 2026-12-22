@@ -21,6 +21,7 @@ package io.jenetics.facilejdbc;
 
 import static java.util.Objects.requireNonNull;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
@@ -41,9 +42,9 @@ import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
  * <p>
  * Only one execution may be active at a time. Overlapping executions and
  * attempts to close the query during execution throw {@link IllegalStateException}.
- * Closing the query, failing to clear a JDBC batch or interrupting batch
- * construction with queued rows permanently disables execution. Use a
- * separate prepared query for nested operations.
+ * A query created by {@link Query#prepareQuery()} requires its original
+ * {@link TxScope} to be bound during execution. Use a separate prepared
+ * query for nested operations.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 2.1
@@ -57,6 +58,7 @@ public final class PreparedQuery implements AutoCloseable {
 	private final PreparedStatement statement;
 	private final List<String> paramNames;
 	private final ParamValues values;
+	private final Connection connection;
 	private final TxScope scope;
 
 	PreparedQuery(
@@ -64,18 +66,20 @@ public final class PreparedQuery implements AutoCloseable {
 		final List<String> paramNames,
 		final ParamValues values
 	) {
-		this(statement, paramNames, values, null);
+		this(statement, paramNames, values, null, null);
 	}
 
 	PreparedQuery(
 		final PreparedStatement statement,
 		final List<String> paramNames,
 		final ParamValues values,
+		final Connection connection,
 		final TxScope scope
 	) {
 		this.statement = requireNonNull(statement);
 		this.paramNames = requireNonNull(paramNames);
 		this.values = requireNonNull(values);
+		this.connection = connection;
 		this.scope = scope;
 	}
 
@@ -88,7 +92,13 @@ public final class PreparedQuery implements AutoCloseable {
 	}
 
 	private ExtendedCloseable<RuntimeException> guardScope() {
-		return scope != null ? scope.beginQuery() : null;
+		if (scope == null) {
+			return TxScope.guard(connection);
+		}
+		if (scope != TxScope.current()) {
+			throw new IllegalStateException("Prepared query belongs to another transaction scope.");
+		}
+		return scope.beginQuery();
 	}
 
 	private void set(final ParamValues row) throws SQLException {
@@ -177,8 +187,9 @@ public final class PreparedQuery implements AutoCloseable {
 	 * if a later one fails.
 	 * <p>
 	 * On failure, processing stops and the pending batch is cleared. If binding
-	 * or iteration fails with rows queued in the current chunk, or clearing
-	 * fails, the query is invalidated and statement closure is attempted.
+	 * or iteration fails with rows queued in the current chunk, or JDBC
+	 * fails to add, execute or clear a batch, the query is invalidated and
+	 * statement closure is attempted.
 	 * Distinct cleanup failures are suppressed on the original exception.
 	 * A driver's {@link java.sql.BatchUpdateException} reports counts for
 	 * the failing chunk only.
@@ -222,17 +233,13 @@ public final class PreparedQuery implements AutoCloseable {
 			try {
 				do {
 					set(rows.next().apply(conn));
-					statement.addBatch();
+					// A driver may queue the row before reporting an error.
 					++queued;
+					statement.addBatch();
 				} while (queued < chunkSize && rows.hasNext());
-			} catch (Throwable failure) {
-				clearBatch(failure, queued > 0);
-				throw failure;
-			}
-			try {
 				chunk = statement.executeBatch();
 			} catch (Throwable failure) {
-				clearBatch(failure, false);
+				clearBatch(failure, queued > 0);
 				throw failure;
 			}
 			clearBatch(null, false);

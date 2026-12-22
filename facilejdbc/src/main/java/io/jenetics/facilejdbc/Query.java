@@ -81,7 +81,8 @@ import io.jenetics.facilejdbc.Lifecycle.Value;
  * execution time; a query never captures a scope or connection when created.
  * Without a bound, active and innermost scope, these overloads throw
  * {@link IllegalStateException}. Explicit connection overloads always use their
- * supplied argument and do not consult the binding.
+ * supplied argument. When it is the bound connection, the same transaction
+ * lifecycle guard applies during execution.
  * <p>
  * Consume lazy result streams and close prepared queries inside the bound
  * operation, before completing its transaction. Implicit execution remains
@@ -396,13 +397,15 @@ public final class Query implements Serializable {
 	)
 		throws SQLException
 	{
-		final Value<T, SQLException> result = Value.build(resources -> {
-			final var stmt = resources.add(prepare(conn), Statement::close);
-			final var rs = resources.add(stmt.executeQuery(), ResultSet::close);
-			return parser.parse(rs, conn);
-		});
+		try (var _ = TxScope.guard(conn)) {
+			final Value<T, SQLException> result = Value.build(resources -> {
+				final var stmt = resources.add(prepare(conn), Statement::close);
+				final var rs = resources.add(stmt.executeQuery(), ResultSet::close);
+				return parser.parse(rs, conn);
+			});
 
-		return prepare(result);
+			return prepare(result);
+		}
 	}
 
 
@@ -421,7 +424,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public <T> T as(final ResultSetParser<? extends T> parser) throws SQLException {
-		return TxScope.current().execute(conn -> as(parser, conn));
+		return as(parser, TxScope.current().connection());
 	}
 
 	@SuppressWarnings("unchecked")
@@ -485,7 +488,7 @@ public final class Query implements Serializable {
 	 * @throws NullPointerException if the given connection is {@code null}
 	 */
 	public boolean execute(final Connection conn) throws SQLException {
-		try (var stmt = prepare(conn)) {
+		try (var _ = TxScope.guard(conn); var stmt = prepare(conn)) {
 			return stmt.execute();
 		}
 	}
@@ -507,7 +510,7 @@ public final class Query implements Serializable {
 	 * @throws NullPointerException if the given connection is {@code null}
 	 */
 	public int executeUpdate(final Connection conn) throws SQLException {
-		try (var stmt = prepare(conn)) {
+		try (var _ = TxScope.guard(conn); var stmt = prepare(conn)) {
 			return stmt.executeUpdate();
 		}
 	}
@@ -535,7 +538,7 @@ public final class Query implements Serializable {
 	)
 		throws SQLException
 	{
-		try (var stmt = prepareInsert(conn)) {
+		try (var _ = TxScope.guard(conn); var stmt = prepareInsert(conn)) {
 			stmt.executeUpdate();
 			return readId(keyParser, stmt, conn);
 		}
@@ -608,7 +611,7 @@ public final class Query implements Serializable {
 	public void execute(final Batch batch, final Connection conn)
 		throws SQLException
 	{
-		try (var query = prepareQuery(conn)) {
+		try (var _ = TxScope.guard(conn); var query = prepareQuery(conn, null)) {
 			query.execute(batch);
 		}
 	}
@@ -633,7 +636,7 @@ public final class Query implements Serializable {
 	public int[] executeUpdate(final Batch batch, final Connection conn)
 		throws SQLException
 	{
-		try (var query = prepareQuery(conn)) {
+		try (var _ = TxScope.guard(conn); var query = prepareQuery(conn, null)) {
 			return query.executeUpdate(batch);
 		}
 	}
@@ -673,7 +676,16 @@ public final class Query implements Serializable {
 		final Connection conn
 	) throws SQLException {
 		PreparedQuery.checkChunkSize(chunkSize);
-		final var query = prepareQuery(conn);
+		try (var _ = TxScope.guard(conn)) {
+			return executeBatch(batch, chunkSize, prepareQuery(conn, null));
+		}
+	}
+
+	private static int[] executeBatch(
+		final Batch batch,
+		final int chunkSize,
+		final PreparedQuery query
+	) throws SQLException {
 		final int[] counts;
 		try {
 			counts = query.executeBatch(batch, chunkSize);
@@ -704,7 +716,9 @@ public final class Query implements Serializable {
 	 * @throws SQLException if preparing the query fails
 	 */
 	public PreparedQuery prepareQuery(final Connection conn) throws SQLException {
-		return prepareQuery(conn, null);
+		try (var _ = TxScope.guard(conn)) {
+			return prepareQuery(conn, null);
+		}
 	}
 
 	private PreparedQuery prepareQuery(final Connection conn, final TxScope scope)
@@ -714,6 +728,7 @@ public final class Query implements Serializable {
 			prepare(conn.prepareStatement(sql()), ParamValues.EMPTY),
 			paramNames(),
 			values,
+			conn,
 			scope
 		);
 	}
@@ -734,7 +749,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public boolean execute() throws SQLException {
-		return TxScope.current().execute(this::execute);
+		return execute(TxScope.current().connection());
 	}
 
 	/**
@@ -747,7 +762,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int executeUpdate() throws SQLException {
-		return TxScope.current().execute(this::executeUpdate);
+		return executeUpdate(TxScope.current().connection());
 	}
 
 	/**
@@ -764,7 +779,7 @@ public final class Query implements Serializable {
 	public <K> Optional<K> executeInsert(final RowParser<? extends K> keyParser)
 		throws SQLException
 	{
-		return TxScope.current().execute(conn -> executeInsert(keyParser, conn));
+		return executeInsert(keyParser, TxScope.current().connection());
 	}
 
 	/**
@@ -777,7 +792,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public Optional<Long> executeInsert() throws SQLException {
-		return TxScope.current().execute(this::executeInsert);
+		return executeInsert(TxScope.current().connection());
 	}
 
 	/**
@@ -790,10 +805,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public void execute(final Batch batch) throws SQLException {
-		TxScope.current().execute(conn -> {
-			execute(batch, conn);
-			return null;
-		});
+		execute(batch, TxScope.current().connection());
 	}
 
 	/**
@@ -807,7 +819,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int[] executeUpdate(final Batch batch) throws SQLException {
-		return TxScope.current().execute(conn -> executeUpdate(batch, conn));
+		return executeUpdate(batch, TxScope.current().connection());
 	}
 
 	/**
@@ -821,7 +833,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int[] executeBatch(final Batch batch) throws SQLException {
-		return TxScope.current().execute(conn -> executeBatch(batch, conn));
+		return executeBatch(batch, TxScope.current().connection());
 	}
 
 	/**
@@ -839,12 +851,13 @@ public final class Query implements Serializable {
 	public int[] executeBatch(final Batch batch, final int chunkSize)
 		throws SQLException
 	{
-		return TxScope.current().execute(conn -> executeBatch(batch, chunkSize, conn));
+		return executeBatch(batch, chunkSize, TxScope.current().connection());
 	}
 
 	/**
 	 * Prepare this query using the bound connection. Use and close the returned
 	 * query inside the bound operation and before completing its transaction.
+	 * Each execution requires the original scope to be bound and active.
 	 *
 	 * @return a prepared query attached to the bound connection
 	 * @throws SQLException if preparation fails
@@ -854,7 +867,9 @@ public final class Query implements Serializable {
 	 */
 	public PreparedQuery prepareQuery() throws SQLException {
 		final var scope = TxScope.current();
-		return scope.execute(conn -> prepareQuery(conn, scope));
+		try (var _ = scope.beginQuery()) {
+			return prepareQuery(scope.connection(), scope);
+		}
 	}
 
 	@Override
