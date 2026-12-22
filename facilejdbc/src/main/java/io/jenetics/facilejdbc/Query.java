@@ -68,6 +68,19 @@ import io.jenetics.facilejdbc.Lifecycle.Value;
  * );
  * }
  * <p>
+ * <b>Implicit connections</b>
+ * <p>
+ * Execution overloads without a connection resolve it from the active scope
+ * bound by {@link TxScope#call} or {@link TxScope#run}. Resolution happens at
+ * execution time; a query never captures a scope or connection when created.
+ * Without a bound, active and innermost scope, these overloads throw
+ * {@link IllegalStateException}. Explicit connection overloads always use their
+ * supplied argument and do not consult the binding.
+ * <p>
+ * Consume lazy result streams and close prepared queries inside the bound
+ * operation, before completing its transaction. Implicit execution remains
+ * restricted to the scope's opening thread.
+ * <p>
  * <b>Serialization</b>
  * <p>
  * Java serialization intentionally preserves only the current SQL structure:
@@ -386,6 +399,25 @@ public final class Query implements Serializable {
 		return prepare(result);
 	}
 
+
+	/**
+	 * Execute this query using the connection bound by {@link TxScope#call} or
+	 * {@link TxScope#run}. An explicitly supplied connection in the other
+	 * overload takes precedence over the bound context.
+	 *
+	 * @param parser the result parser
+	 * @param <T> the result type
+	 * @return the parsed result
+	 * @throws SQLException if query execution or parsing fails
+	 * @throws IllegalStateException if no active, innermost scope is bound on
+	 *         this thread or a transaction lifecycle operation is in progress
+	 * @see #as(ResultSetParser, Connection)
+	 * @since 3.0
+	 */
+	public <T> T as(final ResultSetParser<? extends T> parser) throws SQLException {
+		return as(parser, TxScope.currentConnection());
+	}
+
 	@SuppressWarnings("unchecked")
 	private static <T> T prepare(final Value<T, SQLException> result)
 		throws SQLException
@@ -618,6 +650,109 @@ public final class Query implements Serializable {
 			paramNames(),
 			values
 		);
+	}
+
+
+	/* *************************************************************************
+	 * Implicit-connection query execution.
+	 * ************************************************************************/
+
+	/**
+	 * Execute this query using the connection bound by {@link TxScope#call} or
+	 * {@link TxScope#run}.
+	 *
+	 * @return whether the first result is a result set
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #execute(Connection)
+	 * @since 3.0
+	 */
+	public boolean execute() throws SQLException {
+		return execute(TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute this update using the bound connection.
+	 *
+	 * @return the update count
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeUpdate(Connection)
+	 * @since 3.0
+	 */
+	public int executeUpdate() throws SQLException {
+		return executeUpdate(TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute this insert using the bound connection and parse its generated key.
+	 *
+	 * @param keyParser the generated-key parser
+	 * @param <K> the generated-key type
+	 * @return the generated key, if available
+	 * @throws SQLException if execution or key parsing fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeInsert(RowParser, Connection)
+	 * @since 3.0
+	 */
+	public <K> Optional<K> executeInsert(final RowParser<? extends K> keyParser)
+		throws SQLException
+	{
+		return executeInsert(keyParser, TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute this insert using the bound connection and read its generated key.
+	 *
+	 * @return the generated key, if available
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeInsert(Connection)
+	 * @since 3.0
+	 */
+	public Optional<Long> executeInsert() throws SQLException {
+		return executeInsert(TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute a batch using the bound connection.
+	 *
+	 * @param batch the batch to execute
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #execute(Batch, Connection)
+	 * @since 3.0
+	 */
+	public void execute(final Batch batch) throws SQLException {
+		execute(batch, TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute a batch update using the bound connection.
+	 *
+	 * @param batch the batch to execute
+	 * @return the update counts
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeUpdate(Batch, Connection)
+	 * @since 3.0
+	 */
+	public int[] executeUpdate(final Batch batch) throws SQLException {
+		return executeUpdate(batch, TxScope.currentConnection());
+	}
+
+	/**
+	 * Prepare this query using the bound connection. Use and close the returned
+	 * query inside the bound operation and before completing its transaction.
+	 *
+	 * @return a prepared query attached to the bound connection
+	 * @throws SQLException if preparation fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #prepareQuery(Connection)
+	 * @since 3.0
+	 */
+	public PreparedQuery prepareQuery() throws SQLException {
+		return prepareQuery(TxScope.currentConnection());
 	}
 
 	@Override

@@ -545,6 +545,56 @@ Use the scoped connection only within its lifetime. Do not directly commit, roll
 
 The `Transaction` interface and its methods, plus `Transactional.transaction()` and `Transactional.txm(...)`, are deprecated since 3.0 and retained for compatibility. Their existing callback behavior and legacy strategy overrides remain unchanged. The new `open()` API does not invoke `txm` overrides. Do not mix the legacy transaction helpers with a `TxScope` connection; migrate callback bodies into a try-with-resources scope with an explicit final `commit()`.
 
+
+### Implicit connection context
+
+Inside `TxScope.call(...)` or `TxScope.run(...)`, Query execution methods can omit the connection argument. Java 25's `ScopedValue` binds the active scope for that operation and restores the previous binding when it returns or throws. Queries resolve the connection when executed, so the same immutable Query can be used in different contexts.
+
+Use `call` to obtain a result:
+
+```java
+try (TxScope tx = db.open()) {
+    final var authors = tx.call(() -> SELECT_AUTHORS
+        .on(Param.value("name", "Hemingway"))
+        .as(AUTHOR_PARSER.list()));
+
+    tx.commit();
+}
+```
+
+Use `run` for work without a result, including calls whose return value can be ignored. Its `SqlRunnable` callback can throw `SQLException` directly:
+
+```java
+try (TxScope tx = db.open()) {
+    tx.run(() -> INSERT_QUERY.on(author, DCTOR).executeInsert());
+    tx.commit();
+}
+```
+
+The connection-free overloads cover `as(parser)`, `execute()`, `executeUpdate()`, `executeInsert()`, `executeInsert(keyParser)`, `execute(batch)`, `executeUpdate(batch)` and `prepareQuery()`. The explicit Connection overloads always use their supplied connection. Without a usable binding, an implicit query fails with `IllegalStateException`; it does not acquire a connection automatically.
+
+Opening a scope with `db.open()`, `outer.open()` or `outer.openSavepoint()` does not activate a binding. Bind each child explicitly. After its operation returns, the parent's binding is restored, and closing the child makes the parent usable again:
+
+```java
+try (TxScope outer = db.open()) {
+    outer.run(() -> {
+        insertOrder(); // Repository methods can execute implicit queries.
+
+        try (TxScope optional = outer.openSavepoint()) {
+            optional.run(() -> insertOptionalDetails());
+            optional.commit();
+        }
+
+        validateOrder();
+    });
+    outer.commit();
+}
+```
+
+Binding supplies context only: `call` and `run` do not commit, close or alter rollback-only state. Exceptions propagate unchanged and unbind the context. Existing joined-scope and savepoint rules still apply when an uncommitted scope closes. Consume result streams and use and close prepared queries inside the bound operation, before completing the transaction.
+
+Implicit Query execution is restricted to the scope's opening thread. Ordinary executor tasks and newly started threads do not inherit this binding, and inherited bindings do not bypass scope ownership checks. Parallel stream callbacks should process detached values and must not issue implicit queries on the owning connection.
+
 ## Release notes
 
 ### [3.0.0](https://github.com/jenetics/facilejdbc/milestone/10) (unreleased)

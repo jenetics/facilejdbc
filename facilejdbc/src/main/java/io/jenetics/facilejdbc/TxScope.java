@@ -26,6 +26,9 @@ import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
+import io.jenetics.facilejdbc.function.SqlRunnable;
+import io.jenetics.facilejdbc.function.SqlSupplier;
+
 /**
  * A thread-confined transaction scope with explicit completion. Open a root
  * scope with {@link Transactional#open()}, and call {@link #commit()} only after
@@ -61,10 +64,19 @@ import java.sql.Savepoint;
  * Close cannot detect an exception after commit. Keep commit as the last action
  * in a scope's try block. A new {@code Transactional.open()} call opens an
  * independent transaction; nesting is explicit through the active scope.
+ * <p>
+ * {@link #call(SqlSupplier)} and {@link #run(SqlRunnable)} bind this scope as
+ * the implicit connection source for Query execution within an operation.
+ * Opening a scope alone does not establish a binding. These methods do not
+ * change transaction completion or rollback-only state; commit and close remain
+ * explicit. Opening a child requires its own call or run to use implicit queries
+ * while that child is active.
  *
  * @since 3.0
  */
 public final class TxScope implements AutoCloseable {
+
+	private static final ScopedValue<TxScope> CURRENT = ScopedValue.newInstance();
 
 	private enum Status { ACTIVE, COMMITTING, COMMITTED, FAILED, CLOSING, CLOSED }
 
@@ -142,6 +154,60 @@ public final class TxScope implements AutoCloseable {
 	public Connection connection() {
 		checkActive();
 		return root.connection;
+	}
+
+
+	/**
+	 * Execute an operation with this scope supplying the implicit connection for
+	 * {@link Query} methods that omit a connection. Binding is limited to this
+	 * call and is restored on normal or exceptional completion. Nested calls may
+	 * bind another active scope, temporarily replacing this binding.
+	 * <p>
+	 * This method only binds context. It does not commit, close or change the
+	 * rollback-only state of the scope. Consume result streams and close prepared
+	 * queries inside the bound operation. A query resolves the connection at
+	 * execution time and checks that the bound scope remains active and innermost.
+	 *
+	 * @param action the operation to execute
+	 * @param <T> the result type
+	 * @return the result of the operation
+	 * @throws SQLException if the operation fails
+	 * @throws NullPointerException if the action is null
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         belongs to another thread, or a lifecycle operation is in progress
+	 * @since 3.0
+	 */
+	public <T> T call(final SqlSupplier<? extends T> action) throws SQLException {
+		checkActive();
+		requireNonNull(action);
+		return ScopedValue.where(CURRENT, this).call(action::get);
+	}
+
+	/**
+	 * Execute an operation without a result with this scope supplying the
+	 * implicit connection. The operation may throw an {@link SQLException},
+	 * which is propagated unchanged. Binding and transaction semantics are the
+	 * same as {@link #call(SqlSupplier)}.
+	 *
+	 * @param action the operation to execute
+	 * @throws SQLException if the operation fails
+	 * @throws NullPointerException if the action is null
+	 * @throws IllegalStateException if the scope is not active and innermost,
+	 *         belongs to another thread, or a lifecycle operation is in progress
+	 * @since 3.0
+	 */
+	public void run(final SqlRunnable action) throws SQLException {
+		requireNonNull(action);
+		call(() -> { action.run(); return null; });
+	}
+
+	static Connection currentConnection() {
+		if (!CURRENT.isBound()) {
+			throw new IllegalStateException(
+				"No TxScope is bound; use TxScope.call/run or an explicit Connection."
+			);
+		}
+		return CURRENT.get().connection();
 	}
 
 	/**

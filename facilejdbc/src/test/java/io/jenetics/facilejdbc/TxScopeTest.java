@@ -665,6 +665,29 @@ public class TxScopeTest {
 		Assert.expectThrows(IllegalStateException.class, scope::open);
 		Assert.expectThrows(IllegalStateException.class, scope::openSavepoint);
 		Assert.expectThrows(IllegalStateException.class, scope::commit);
+		Assert.expectThrows(IllegalStateException.class, () -> scope.call(() -> null));
+		Assert.expectThrows(IllegalStateException.class, () -> scope.run(() -> {}));
+	}
+
+
+	@Test(dataProvider = "callbackTiming")
+	public void implicitQueriesRejectLifecycleCallbacks(final boolean after) throws SQLException {
+		final var probe = new Probe();
+		try (var root = probe.source().open()) {
+			root.run(() -> {
+				probe.callback("commit", after, () -> {
+					Assert.expectThrows(IllegalStateException.class,
+						() -> Query.of("VALUES(1)").as(RowParser.int32(1).single()));
+					Assert.expectThrows(IllegalStateException.class,
+						() -> Query.of("VALUES(1)").prepareQuery());
+					return null;
+				});
+				root.commit();
+			});
+		}
+		Assert.assertEquals(probe.count("prepareStatement"), 0);
+		Assert.assertEquals(probe.count("commit"), 1);
+		Assert.assertEquals(probe.count("close"), 1);
 	}
 
 	@Test(dataProvider = "savepointFailures")

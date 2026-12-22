@@ -1,0 +1,350 @@
+/*
+ * Facile JDBC Library (@__identifier__@).
+ * Copyright (c) @__year__@ Franz Wilhelmstötter
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * Author:
+ *    Franz Wilhelmstötter (franz.wilhelmstoetter@gmail.com)
+ */
+package io.jenetics.facilejdbc;
+
+import static io.jenetics.facilejdbc.Param.value;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.testng.Assert;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+
+import io.jenetics.facilejdbc.function.SqlRunnable;
+
+public class QueryContextTest {
+
+	private static final Query INSERT = Query.of("INSERT INTO sample(label) VALUES(:label)");
+	private static final Query LABELS = Query.of("SELECT label FROM sample ORDER BY id");
+	private static final Query MARKER = Query.of("SELECT label FROM scope_marker");
+
+	@Test
+	public void callAndRunSupportAllImplicitExecutionMethods() throws SQLException {
+		try (var db = new Database("bound")) {
+			final List<String> expected = List.of("execute", "ignored", "updated", "typed",
+				"batch-one", "batch-two", "counts-one", "counts-two", "prepared-one", "prepared-two");
+			try (var tx = db.source.open()) {
+				assertUnbound(); // Opening a scope alone must not establish a binding.
+				final var result = tx.call(() -> {
+					Assert.assertEquals(currentMarker(), "bound");
+					Assert.assertFalse(INSERT.on(value("label", "execute")).execute());
+					tx.run(() -> INSERT.on(value("label", "ignored")).executeInsert());
+					final long id = INSERT.on(value("label", "first")).executeInsert().orElseThrow();
+					final int typedId = INSERT.on(value("label", "typed"))
+						.executeInsert(RowParser.int32(1)).orElseThrow();
+					Assert.assertTrue(typedId > id);
+					Assert.assertEquals(Query.of("UPDATE sample SET label=:label WHERE id=:id")
+						.on(value("label", "updated"), value("id", id)).executeUpdate(), 1);
+					INSERT.execute(Batch.of(List.of(value("label", "batch-one")),
+						List.of(value("label", "batch-two"))));
+					Assert.assertEquals(INSERT.executeUpdate(Batch.of(
+						List.of(value("label", "counts-one")), List.of(value("label", "counts-two")))),
+						new int[]{1, 1});
+					try (var prepared = INSERT.prepareQuery()) {
+						Assert.assertEquals(prepared.executeUpdate(value("label", "prepared-one")), 1);
+						prepared.execute(value("label", "prepared-two"));
+					}
+					try (var stream = LABELS.as(RowParser.string(1).stream())) {
+						Assert.assertEquals(stream.toList(), expected);
+					}
+					return LABELS.as(RowParser.string(1).list());
+				});
+				Assert.assertEquals(result, expected);
+				assertUnbound();
+				tx.commit();
+			}
+			Assert.assertEquals(db.labels(), expected);
+		}
+		assertUnbound();
+	}
+
+	@Test(dataProvider = "implicitOperations")
+	public void implicitMethodsRequireBoundScope(final SqlRunnable operation) {
+		Assert.expectThrows(IllegalStateException.class, operation::run);
+	}
+
+	@DataProvider
+	public Object[][] implicitOperations() {
+		return new Object[][] {
+			{(SqlRunnable)() -> MARKER.as(RowParser.string(1).single())},
+			{(SqlRunnable)() -> INSERT.execute()},
+			{(SqlRunnable)() -> INSERT.executeUpdate()},
+			{(SqlRunnable)() -> INSERT.executeInsert()},
+			{(SqlRunnable)() -> INSERT.executeInsert(RowParser.int64(1))},
+			{(SqlRunnable)() -> INSERT.execute(Batch.of(List.of(value("label", "missing"))))},
+			{(SqlRunnable)() -> INSERT.executeUpdate(Batch.of(List.of(value("label", "missing"))))},
+			{(SqlRunnable)() -> INSERT.prepareQuery()}
+		};
+	}
+
+	@Test
+	public void independentNestedBindingRestoresOuterConnection() throws SQLException {
+		try (var outerDb = new Database("outer"); var innerDb = new Database("inner");
+			var outer = outerDb.source.open())
+		{
+			outer.run(() -> {
+				Assert.assertEquals(currentMarker(), "outer");
+				try (var inner = innerDb.source.open()) {
+					Assert.assertEquals(inner.call(QueryContextTest::currentMarker), "inner");
+					Assert.assertEquals(currentMarker(), "outer");
+					inner.run(() -> Assert.assertEquals(currentMarker(), "inner"));
+					inner.commit();
+				}
+				Assert.assertEquals(currentMarker(), "outer");
+			});
+			assertUnbound();
+			outer.commit();
+		}
+	}
+
+	@Test(dataProvider = "nestingModes")
+	public void childrenRequireOwnBindingAndRestoreParent(final boolean savepoint)
+		throws SQLException
+	{
+		try (var db = new Database("shared"); var outer = db.source.open()) {
+			outer.run(() -> {
+				try (var child = savepoint ? outer.openSavepoint() : outer.open()) {
+					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					Assert.assertEquals(child.call(QueryContextTest::currentMarker), "shared");
+					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					child.commit();
+				}
+				Assert.assertEquals(currentMarker(), "shared");
+			});
+			outer.commit();
+		}
+	}
+
+	@Test(dataProvider = "nestingModes")
+	public void bindingDoesNotChangeJoinedOrSavepointRollback(final boolean savepoint)
+		throws SQLException
+	{
+		try (var db = new Database("outer")) {
+			try (var outer = db.source.open()) {
+				final var failure = new SQLException("Inner work failed");
+				outer.run(() -> {
+					INSERT.on(value("label", "outer")).executeUpdate();
+					final var thrown = Assert.expectThrows(SQLException.class, () -> {
+						try (var child = savepoint ? outer.openSavepoint() : outer.open()) {
+							child.run(() -> {
+								INSERT.on(value("label", "inner")).executeUpdate();
+								throw failure;
+							});
+						}
+					});
+					Assert.assertSame(thrown, failure);
+					Assert.assertEquals(currentMarker(), "outer");
+					INSERT.on(value("label", "after")).executeUpdate();
+				});
+				if (savepoint) outer.commit();
+				else Assert.expectThrows(SQLException.class, outer::commit);
+			}
+			Assert.assertEquals(db.labels(), savepoint ? List.of("outer", "after") : List.of());
+		}
+		assertUnbound();
+	}
+
+	@DataProvider
+	public Object[][] nestingModes() { return new Object[][] {{false}, {true}}; }
+
+	@Test(dataProvider = "bindingFailures")
+	public void exceptionsRestoreBindingAndPropagateUnchanged(
+		final Throwable failure,
+		final boolean runnable
+	) throws SQLException {
+		try (var outerDb = new Database("outer"); var innerDb = new Database("inner");
+			var outer = outerDb.source.open())
+		{
+			outer.run(() -> {
+				try (var inner = innerDb.source.open()) {
+					final SqlRunnable action = () -> {
+						Assert.assertEquals(currentMarker(), "inner");
+						fail(failure);
+					};
+					final var thrown = Assert.expectThrows(failure.getClass(), () -> {
+						if (runnable) inner.run(action);
+						else inner.call(() -> { action.run(); return null; });
+					});
+					Assert.assertSame(thrown, failure);
+					Assert.assertEquals(currentMarker(), "outer");
+					// Binding failure alone must not complete or poison a transaction.
+					inner.commit();
+				}
+				Assert.assertEquals(currentMarker(), "outer");
+			});
+			outer.commit();
+		}
+		assertUnbound();
+	}
+
+	@DataProvider
+	public Object[][] bindingFailures() {
+		return new Object[][] {
+			{new SQLException("call failed", "HY000", 7), false},
+			{new SQLException("run failed", "HY000", 8), true},
+			{new IllegalArgumentException("runtime failure"), false},
+			{new AssertionError("error failure"), true}
+		};
+	}
+
+	@Test
+	public void topLevelFailureUnbindsAndScopeCanStillBeCompleted() throws SQLException {
+		try (var db = new Database("top"); var tx = db.source.open()) {
+			final var failure = new SQLException("call failed");
+			Assert.assertSame(Assert.expectThrows(SQLException.class,
+				() -> tx.call(() -> { throw failure; })), failure);
+			assertUnbound();
+			tx.commit();
+		}
+	}
+
+	@Test
+	public void explicitConnectionsTakePrecedenceWithinBinding() throws SQLException {
+		try (var ambient = new Database("ambient"); var explicit = new Database("explicit");
+			var tx = ambient.source.open())
+		{
+			tx.run(() -> {
+				INSERT.on(value("label", "ambient")).executeUpdate();
+				Assert.assertEquals(MARKER.as(RowParser.string(1).single(), explicit.observer), "explicit");
+				Assert.assertTrue(INSERT.on(value("label", "explicit"))
+					.executeInsert(RowParser.int64(1), explicit.observer).isPresent());
+				try (var prepared = INSERT.prepareQuery(explicit.observer)) {
+					prepared.executeUpdate(value("label", "explicit prepared"));
+				}
+				Assert.assertEquals(currentMarker(), "ambient");
+				Assert.expectThrows(NullPointerException.class,
+					() -> MARKER.as(RowParser.string(1).single(), (Connection)null));
+				Assert.expectThrows(NullPointerException.class,
+					() -> INSERT.prepareQuery((Connection)null));
+			});
+			tx.commit();
+			Assert.assertEquals(ambient.labels(), List.of("ambient"));
+			Assert.assertEquals(explicit.labels(), List.of("explicit", "explicit prepared"));
+		}
+	}
+
+	@Test
+	public void bindingDoesNotCommitOrCloseScope() throws SQLException {
+		try (var db = new Database("rollback")) {
+			try (var tx = db.source.open()) {
+				tx.run(() -> INSERT.on(value("label", "uncommitted")).executeUpdate());
+				Assert.assertFalse(tx.connection().isClosed());
+			}
+			Assert.assertEquals(db.labels(), List.of());
+		}
+	}
+
+	@Test
+	public void boundLookupRejectsCommittedAndClosedScope() throws SQLException {
+		try (var db = new Database("lifecycle")) {
+			try (var tx = db.source.open()) {
+				tx.run(() -> {
+					tx.commit();
+					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+				});
+				Assert.expectThrows(IllegalStateException.class, () -> tx.call(() -> 1));
+				Assert.expectThrows(IllegalStateException.class, () -> tx.run(() -> {}));
+			}
+			final var closed = db.source.open();
+			try (closed) {
+				closed.run(() -> {
+					final var scope = closed;
+					scope.close();
+					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+				});
+			}
+			Assert.expectThrows(IllegalStateException.class, () -> closed.call(() -> 1));
+			Assert.expectThrows(IllegalStateException.class, () -> closed.run(() -> {}));
+		}
+		assertUnbound();
+	}
+
+	@Test
+	public void callbacksRejectNullWithoutEstablishingBinding() throws SQLException {
+		try (var db = new Database("null"); var tx = db.source.open()) {
+			Assert.expectThrows(NullPointerException.class, () -> tx.call(null));
+			Assert.expectThrows(NullPointerException.class, () -> tx.run(null));
+			assertUnbound();
+			tx.commit();
+		}
+	}
+
+	@Test
+	public void ordinaryThreadsDoNotInheritBindingAndCannotRebindScope() throws Exception {
+		try (var db = new Database("owner"); var tx = db.source.open()) {
+			final var failure = new AtomicReference<Throwable>();
+			final var checked = new AtomicInteger();
+			final var thread = tx.call(() -> Thread.ofVirtual().start(() -> {
+				try {
+					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					Assert.expectThrows(IllegalStateException.class, () -> tx.call(() -> 1));
+					Assert.expectThrows(IllegalStateException.class, () -> tx.run(() -> {}));
+					checked.incrementAndGet();
+				} catch (Throwable error) { failure.set(error); }
+			}));
+			thread.join();
+			Assert.assertNull(failure.get());
+			Assert.assertEquals(checked.get(), 1);
+			Assert.assertEquals(tx.call(QueryContextTest::currentMarker), "owner");
+			tx.commit();
+		}
+	}
+
+	private static String currentMarker() throws SQLException {
+		return MARKER.as(RowParser.string(1).single());
+	}
+
+	private static void assertUnbound() {
+		Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+	}
+
+	private static void fail(final Throwable error) throws SQLException {
+		if (error instanceof SQLException failure) throw failure;
+		if (error instanceof RuntimeException failure) throw failure;
+		throw (Error)error;
+	}
+
+	private static final class Database implements AutoCloseable {
+		private final String url = "jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true";
+		private final Transactional source = () -> DriverManager.getConnection(url, "SA", "");
+		private final Connection observer;
+
+		Database(final String marker) throws SQLException {
+			final var resource = Lifecycle.Value.of(source.connection(), Connection::close);
+			resource.trying(conn -> {
+				Query.of("CREATE TABLE sample(id BIGINT GENERATED BY DEFAULT AS IDENTITY(START WITH 1) PRIMARY KEY, label VARCHAR(100))")
+					.execute(conn);
+				Query.of("CREATE TABLE scope_marker(label VARCHAR(100))").execute(conn);
+				Query.of("INSERT INTO scope_marker VALUES(:label)").on(value("label", marker)).executeUpdate(conn);
+			});
+			observer = resource.get();
+		}
+
+		List<String> labels() throws SQLException { return LABELS.as(RowParser.string(1).list(), observer); }
+		@Override public void close() throws SQLException { observer.close(); }
+	}
+
+}
