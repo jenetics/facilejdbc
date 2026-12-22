@@ -157,17 +157,68 @@ public class NativeBatchTest {
 	}
 
 	@Test(dataProvider = "databases")
-	public void failedBindingDiscardsQueuedRowsBeforeReuse(final boolean postgres) throws SQLException {
+	public void failedBindingInvalidatesOnlyAfterQueueing(final boolean postgres) throws SQLException {
 		final var failure = new SQLException("Binding failed");
 		final var good = List.of(value("id", 1), value("label", "first"));
 		final var bad = List.of(value("id", 2), Param.lazyValue("label", () -> { throw failure; }));
 		try (var tx = database(postgres).open(); var query = INSERT.prepareQuery(tx.connection())) {
 			Assert.assertSame(Assert.expectThrows(SQLException.class,
+				() -> query.executeBatch(Batch.of(bad))), failure);
+			Assert.assertSame(Assert.expectThrows(SQLException.class,
 				() -> query.executeBatch(Batch.of(good, bad))), failure);
-			Assert.assertEquals(query.executeBatch(Batch.of(good)), new int[]{1});
+			assertExecutionBlocked(query);
+			Assert.assertEquals(INSERT.executeBatch(Batch.of(good), tx.connection()), new int[]{1});
 			Assert.assertEquals(Query.of("SELECT id FROM sample")
 				.as(RowParser.int32(1).single(), tx.connection()), Integer.valueOf(1));
 		}
+	}
+
+	@Test(dataProvider = "databases")
+	public void bindingFailureAtStartOfNextChunkAllowsReuse(final boolean postgres) throws SQLException {
+		final var failure = new SQLException("Binding failed");
+		final var good = List.of(value("id", 1), value("label", "first"));
+		final var bad = List.of(value("id", 2), Param.lazyValue("label", () -> { throw failure; }));
+		try (var tx = database(postgres).open(); var query = INSERT.prepareQuery(tx.connection())) {
+			Assert.assertSame(Assert.expectThrows(SQLException.class,
+				() -> query.executeBatch(Batch.of(good, bad), 1)), failure);
+			Assert.assertEquals(query.executeUpdate(value("id", 2), value("label", "second")), 1);
+		}
+	}
+
+	@Test(dataProvider = "databases")
+	public void implicitBatchProtectsTransactionBoundaries(final boolean postgres) throws SQLException {
+		try (var tx = database(postgres).open()) {
+			final var rows = Batch.of(
+				List.of(value("id", 1), value("label", "first")),
+				List.of(value("id", 2), Param.lazyValue("label", () -> {
+					assertBoundariesBlocked(tx);
+					return "second";
+				}))
+			);
+			Assert.assertEquals(tx.call(() -> INSERT.executeBatch(rows, 2)), new int[]{1, 1});
+			try (var child = tx.openSavepoint()) {
+				child.run(() -> {
+					try (var query = INSERT.prepareQuery()) {
+						final var label = Param.lazyValue("label", () -> {
+							assertBoundariesBlocked(child);
+							Assert.expectThrows(IllegalStateException.class, tx::close);
+							return "third";
+						});
+						query.executeBatch(Batch.of(List.of(value("id", 3), label)));
+					}
+				});
+			}
+			Assert.assertEquals(tx.call(() -> Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list())), List.of(1, 2));
+			tx.commit();
+		}
+	}
+
+	private static void assertBoundariesBlocked(final TxScope tx) {
+		Assert.expectThrows(IllegalStateException.class, tx::commit);
+		Assert.expectThrows(IllegalStateException.class, tx::open);
+		Assert.expectThrows(IllegalStateException.class, tx::openSavepoint);
+		Assert.expectThrows(IllegalStateException.class, tx::close);
 	}
 
 	@Test(dataProvider = "databases")

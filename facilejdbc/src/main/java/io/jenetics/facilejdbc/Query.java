@@ -421,7 +421,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public <T> T as(final ResultSetParser<? extends T> parser) throws SQLException {
-		return as(parser, TxScope.currentConnection());
+		return TxScope.current().execute(conn -> as(parser, conn));
 	}
 
 	@SuppressWarnings("unchecked")
@@ -704,10 +704,17 @@ public final class Query implements Serializable {
 	 * @throws SQLException if preparing the query fails
 	 */
 	public PreparedQuery prepareQuery(final Connection conn) throws SQLException {
+		return prepareQuery(conn, null);
+	}
+
+	private PreparedQuery prepareQuery(final Connection conn, final TxScope scope)
+		throws SQLException
+	{
 		return new PreparedQuery(
 			prepare(conn.prepareStatement(sql()), ParamValues.EMPTY),
 			paramNames(),
-			values
+			values,
+			scope
 		);
 	}
 
@@ -727,7 +734,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public boolean execute() throws SQLException {
-		return execute(TxScope.currentConnection());
+		return TxScope.current().execute(this::execute);
 	}
 
 	/**
@@ -740,7 +747,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int executeUpdate() throws SQLException {
-		return executeUpdate(TxScope.currentConnection());
+		return TxScope.current().execute(this::executeUpdate);
 	}
 
 	/**
@@ -757,7 +764,7 @@ public final class Query implements Serializable {
 	public <K> Optional<K> executeInsert(final RowParser<? extends K> keyParser)
 		throws SQLException
 	{
-		return executeInsert(keyParser, TxScope.currentConnection());
+		return TxScope.current().execute(conn -> executeInsert(keyParser, conn));
 	}
 
 	/**
@@ -770,7 +777,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public Optional<Long> executeInsert() throws SQLException {
-		return executeInsert(TxScope.currentConnection());
+		return TxScope.current().execute(this::executeInsert);
 	}
 
 	/**
@@ -783,7 +790,10 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public void execute(final Batch batch) throws SQLException {
-		execute(batch, TxScope.currentConnection());
+		TxScope.current().execute(conn -> {
+			execute(batch, conn);
+			return null;
+		});
 	}
 
 	/**
@@ -797,7 +807,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int[] executeUpdate(final Batch batch) throws SQLException {
-		return executeUpdate(batch, TxScope.currentConnection());
+		return TxScope.current().execute(conn -> executeUpdate(batch, conn));
 	}
 
 	/**
@@ -811,7 +821,7 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public int[] executeBatch(final Batch batch) throws SQLException {
-		return executeBatch(batch, TxScope.currentConnection());
+		return TxScope.current().execute(conn -> executeBatch(batch, conn));
 	}
 
 	/**
@@ -829,7 +839,7 @@ public final class Query implements Serializable {
 	public int[] executeBatch(final Batch batch, final int chunkSize)
 		throws SQLException
 	{
-		return executeBatch(batch, chunkSize, TxScope.currentConnection());
+		return TxScope.current().execute(conn -> executeBatch(batch, chunkSize, conn));
 	}
 
 	/**
@@ -843,7 +853,8 @@ public final class Query implements Serializable {
 	 * @since 3.0
 	 */
 	public PreparedQuery prepareQuery() throws SQLException {
-		return prepareQuery(TxScope.currentConnection());
+		final var scope = TxScope.current();
+		return scope.execute(conn -> prepareQuery(conn, scope));
 	}
 
 	@Override

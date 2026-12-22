@@ -41,8 +41,9 @@ import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
  * <p>
  * Only one execution may be active at a time. Overlapping executions and
  * attempts to close the query during execution throw {@link IllegalStateException}.
- * Closing the query or failing to clear a JDBC batch permanently disables
- * execution. Use a separate prepared query for nested operations.
+ * Closing the query, failing to clear a JDBC batch or interrupting batch
+ * construction with queued rows permanently disables execution. Use a
+ * separate prepared query for nested operations.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 2.1
@@ -56,15 +57,26 @@ public final class PreparedQuery implements AutoCloseable {
 	private final PreparedStatement statement;
 	private final List<String> paramNames;
 	private final ParamValues values;
+	private final TxScope scope;
 
 	PreparedQuery(
 		final PreparedStatement statement,
 		final List<String> paramNames,
 		final ParamValues values
 	) {
+		this(statement, paramNames, values, null);
+	}
+
+	PreparedQuery(
+		final PreparedStatement statement,
+		final List<String> paramNames,
+		final ParamValues values,
+		final TxScope scope
+	) {
 		this.statement = requireNonNull(statement);
 		this.paramNames = requireNonNull(paramNames);
 		this.values = requireNonNull(values);
+		this.scope = scope;
 	}
 
 	private ExtendedCloseable<RuntimeException> begin() {
@@ -73,6 +85,10 @@ public final class PreparedQuery implements AutoCloseable {
 			throw new IllegalStateException("Cannot execute prepared query in state " + previous);
 		}
 		return () -> status.compareAndSet(Status.EXECUTING, Status.READY);
+	}
+
+	private ExtendedCloseable<RuntimeException> guardScope() {
+		return scope != null ? scope.beginQuery() : null;
 	}
 
 	private void set(final ParamValues row) throws SQLException {
@@ -96,7 +112,7 @@ public final class PreparedQuery implements AutoCloseable {
 	public void execute(final Batch batch)
 		throws SQLException
 	{
-		try (var _ = begin()) {
+		try (var _ = begin(); var _ = guardScope()) {
 			for (var row : batch) {
 				set(row.apply(statement.getConnection()));
 				statement.execute();
@@ -105,7 +121,7 @@ public final class PreparedQuery implements AutoCloseable {
 	}
 
 	public void execute(final SingleParam... row) throws SQLException {
-		try (var _ = begin()) {
+		try (var _ = begin(); var _ = guardScope()) {
 			set(new Params(List.of(row)));
 			statement.execute();
 		}
@@ -127,7 +143,7 @@ public final class PreparedQuery implements AutoCloseable {
 	public int[] executeUpdate(final Batch batch)
 		throws SQLException
 	{
-		try (var _ = begin()) {
+		try (var _ = begin(); var _ = guardScope()) {
 			final IntStream.Builder counts = IntStream.builder();
 			for (var row : batch) {
 				set(row.apply(statement.getConnection()));
@@ -160,10 +176,10 @@ public final class PreparedQuery implements AutoCloseable {
 	 * driver executes them. Use a transaction to roll back earlier chunks
 	 * if a later one fails.
 	 * <p>
-	 * On failure, processing stops and the pending batch is cleared. If the
-	 * driver cannot clear the batch, the query is invalidated and statement
-	 * closure is attempted. Distinct cleanup failures are suppressed on the
-	 * original exception.
+	 * On failure, processing stops and the pending batch is cleared. If binding
+	 * or iteration fails with rows queued in the current chunk, or clearing
+	 * fails, the query is invalidated and statement closure is attempted.
+	 * Distinct cleanup failures are suppressed on the original exception.
 	 * A driver's {@link java.sql.BatchUpdateException} reports counts for
 	 * the failing chunk only.
 	 *
@@ -178,7 +194,7 @@ public final class PreparedQuery implements AutoCloseable {
 	public int[] executeBatch(final Batch batch, final int chunkSize)
 		throws SQLException
 	{
-		try (var _ = begin()) {
+		try (var _ = begin(); var _ = guardScope()) {
 			return executeChunks(batch, chunkSize);
 		}
 	}
@@ -202,18 +218,24 @@ public final class PreparedQuery implements AutoCloseable {
 		IntStream.Builder counts = null;
 		do {
 			final int[] chunk;
+			int queued = 0;
 			try {
-				int size = 0;
 				do {
 					set(rows.next().apply(conn));
 					statement.addBatch();
-				} while (++size < chunkSize && rows.hasNext());
-				chunk = statement.executeBatch();
+					++queued;
+				} while (queued < chunkSize && rows.hasNext());
 			} catch (Throwable failure) {
-				clearBatch(failure);
+				clearBatch(failure, queued > 0);
 				throw failure;
 			}
-			clearBatch(null);
+			try {
+				chunk = statement.executeBatch();
+			} catch (Throwable failure) {
+				clearBatch(failure, false);
+				throw failure;
+			}
+			clearBatch(null, false);
 
 			if (counts == null) {
 				if (!rows.hasNext()) {
@@ -229,30 +251,39 @@ public final class PreparedQuery implements AutoCloseable {
 		return counts.build().toArray();
 	}
 
-	private void clearBatch(final Throwable primary) throws SQLException {
+	private void clearBatch(final Throwable primary, final boolean interrupted) throws SQLException {
 		try {
 			statement.clearBatch();
 		} catch (Throwable cleanup) {
-			status.set(Status.INVALID);
 			final var failure = primary != null ? primary : cleanup;
 			if (failure != cleanup) {
 				failure.addSuppressed(cleanup);
 			}
-			try {
-				statement.close();
-			} catch (Throwable close) {
-				if (close != failure && close != cleanup) {
-					failure.addSuppressed(close);
-				}
-			}
+			invalidate(failure, cleanup);
 			if (primary == null) {
 				throw cleanup;
+			}
+			return;
+		}
+		// Some drivers stay in batch mode even after clearing queued rows.
+		if (interrupted) {
+			invalidate(primary, null);
+		}
+	}
+
+	private void invalidate(final Throwable failure, final Throwable cleanup) {
+		status.set(Status.INVALID);
+		try {
+			statement.close();
+		} catch (Throwable close) {
+			if (close != failure && close != cleanup) {
+				failure.addSuppressed(close);
 			}
 		}
 	}
 
 	public int executeUpdate(final SingleParam... row) throws SQLException {
-		try (var _ = begin()) {
+		try (var _ = begin(); var _ = guardScope()) {
 			set(new Params(List.of(row)));
 			return statement.executeUpdate();
 		}

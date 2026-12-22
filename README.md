@@ -361,9 +361,11 @@ chunks may already have executed, and the caller controls commit and rollback.
 
 A `PreparedQuery` accepts one execution at a time. Nested or overlapping
 executions and attempts to close it during execution throw `IllegalStateException`.
-Use a separate prepared query for nested work. If binding fails and the pending
-batch clears successfully, the query can be reused. If clearing fails, the
-query rejects further execution even if closing the JDBC statement also fails.
+Use a separate prepared query for nested work. A binding or iteration failure
+with rows queued in the current chunk invalidates the prepared query, even if
+the driver clears the batch successfully. Prepare a new query before retrying.
+If binding fails before the first row of a chunk is queued, successful cleanup
+allows reuse. A failed batch cleanup always invalidates the query.
 
 `execute(batch, conn)` and `executeUpdate(batch, conn)` execute each row
 immediately. Use them when binding one row depends on a previous row's
@@ -711,6 +713,12 @@ try (TxScope outer = db.open()) {
 ```
 
 Binding supplies context only: `call` and `run` do not commit, close or alter rollback-only state. Exceptions propagate unchanged and unbind the context. Existing joined-scope and savepoint rules still apply when an uncommitted scope closes. Consume result streams and use and close prepared queries inside the bound operation, before completing the transaction.
+
+During an implicit query, callbacks can execute nested queries on the same
+connection. Opening a child scope, committing or closing a scope in that
+transaction throws `IllegalStateException` until the query returns or throws.
+This also applies during execution of a `PreparedQuery` created with
+`prepareQuery()` inside the bound operation.
 
 Implicit Query execution is restricted to the scope's opening thread. Ordinary executor tasks and newly started threads do not inherit this binding, and inherited bindings do not bypass scope ownership checks. Parallel stream callbacks should process detached values and must not issue implicit queries on the owning connection.
 

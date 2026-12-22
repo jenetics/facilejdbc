@@ -26,6 +26,8 @@ import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Savepoint;
 
+import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
+import io.jenetics.facilejdbc.function.SqlFunction;
 import io.jenetics.facilejdbc.function.SqlRunnable;
 import io.jenetics.facilejdbc.function.SqlSupplier;
 
@@ -71,6 +73,9 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  * change transaction completion or rollback-only state; commit and close remain
  * explicit. Opening a child requires its own call or run to use implicit queries
  * while that child is active.
+ * During an implicit query, callbacks may run nested queries but cannot
+ * open a child, commit or close a scope in the same transaction. This also
+ * applies when executing a prepared query created by {@link Query#prepareQuery()}.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 3.0
@@ -99,6 +104,7 @@ public final class TxScope implements AutoCloseable {
 		private final Boundary boundary = new Boundary();
 		private boolean savepointReleaseSupported = true;
 		private boolean operationInProgress;
+		private int activeQueries;
 		private TxScope current;
 
 		Root(final Connection connection, final boolean autoCommit) {
@@ -230,13 +236,25 @@ public final class TxScope implements AutoCloseable {
 		call(() -> { action.run(); return null; });
 	}
 
-	static Connection currentConnection() {
+	static TxScope current() {
 		if (!CURRENT.isBound()) {
 			throw new IllegalStateException(
 				"No TxScope is bound; use TxScope.call/run or an explicit Connection."
 			);
 		}
-		return CURRENT.get().connection();
+		return CURRENT.get();
+	}
+
+	ExtendedCloseable<RuntimeException> beginQuery() {
+		checkActive();
+		++root.activeQueries;
+		return () -> --root.activeQueries;
+	}
+
+	<T> T execute(final SqlFunction<Connection, T> action) throws SQLException {
+		try (var _ = beginQuery()) {
+			return action.apply(root.connection);
+		}
 	}
 
 	/**
@@ -250,6 +268,7 @@ public final class TxScope implements AutoCloseable {
 	 */
 	public TxScope open() {
 		checkActive();
+		checkNoActiveQueries();
 		return new TxScope(root, this, null, boundary);
 	}
 
@@ -275,6 +294,7 @@ public final class TxScope implements AutoCloseable {
 	 */
 	public TxScope openSavepoint() throws SQLException {
 		checkActive();
+		checkNoActiveQueries();
 		root.operationInProgress = true;
 		try {
 			return new TxScope(
@@ -304,6 +324,7 @@ public final class TxScope implements AutoCloseable {
 	 */
 	public void commit() throws SQLException {
 		checkActive();
+		checkNoActiveQueries();
 		final Throwable cause = boundary.rollbackCause != null
 			? boundary.rollbackCause : root.boundary.rollbackCause;
 		if (cause != null) {
@@ -368,6 +389,7 @@ public final class TxScope implements AutoCloseable {
 			return;
 		}
 		checkIdle();
+		checkNoActiveQueries();
 
 		if (parent == null && root.current != this) {
 			abortOpenChildren();
@@ -479,6 +501,12 @@ public final class TxScope implements AutoCloseable {
 			);
 		}
 		checkCurrent();
+	}
+
+	private void checkNoActiveQueries() {
+		if (root.activeQueries != 0) {
+			throw new IllegalStateException("A query is executing in this transaction.");
+		}
 	}
 
 	private void checkIdle() {

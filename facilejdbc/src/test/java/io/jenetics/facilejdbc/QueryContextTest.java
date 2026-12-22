@@ -249,6 +249,47 @@ public class QueryContextTest {
 	}
 
 	@Test
+	public void nestedQueryCannotReleaseBatchGuardBeforeLaterChunkFailure() throws SQLException {
+		final var failure = new SQLException("Third row failed");
+		try (var db = new Database("nested")) {
+			try (var tx = db.source.open()) {
+				final var batch = Batch.of(
+					List.of(value("label", "first")),
+					List.of(Param.lazyValue("label", () -> {
+						final var marker = currentMarker();
+						Assert.expectThrows(IllegalStateException.class, tx::commit);
+						return marker;
+					})),
+					List.of(Param.lazyValue("label", () -> { throw failure; }))
+				);
+				Assert.assertSame(Assert.expectThrows(SQLException.class,
+					() -> tx.run(() -> INSERT.executeBatch(batch, 2))), failure);
+				Assert.assertEquals(tx.call(() -> LABELS.as(RowParser.string(1).list())),
+					List.of("first", "nested"));
+			}
+			Assert.assertTrue(db.labels().isEmpty());
+		}
+	}
+
+	@Test
+	public void ordinaryImplicitQueriesProtectBindingAndParsing() throws SQLException {
+		try (var db = new Database("guard"); var tx = db.source.open()) {
+			tx.run(() -> {
+				INSERT.on(Param.lazyValue("label", () -> {
+					Assert.expectThrows(IllegalStateException.class, tx::openSavepoint);
+					return "saved";
+				})).executeUpdate();
+				final RowParser<String> parser = (row, _) -> {
+					Assert.expectThrows(IllegalStateException.class, tx::commit);
+					return row.getString(1);
+				};
+				Assert.assertEquals(LABELS.as(parser.single()), "saved");
+			});
+			tx.commit();
+		}
+	}
+
+	@Test
 	public void bindingDoesNotCommitOrCloseScope() throws SQLException {
 		try (var db = new Database("rollback")) {
 			try (var tx = db.source.open()) {
