@@ -159,7 +159,7 @@ final class Lifecycle {
 			try {
 				close();
 			} catch (Exception suppressed) {
-				if (previousError != null) {
+				if (previousError != null && previousError != suppressed) {
 					previousError.addSuppressed(suppressed);
 				}
 			}
@@ -568,7 +568,7 @@ final class Lifecycle {
 				try {
 					method.accept(object);
 				} catch (Exception suppressed) {
-					if (suppressedCount++ < MAX_SUPPRESSED) {
+					if (error != suppressed && suppressedCount++ < MAX_SUPPRESSED) {
 						error.addSuppressed(suppressed);
 					}
 				}

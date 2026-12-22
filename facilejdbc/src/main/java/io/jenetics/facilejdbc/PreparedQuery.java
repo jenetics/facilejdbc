@@ -183,13 +183,16 @@ public final class PreparedQuery implements AutoCloseable {
 		}
 	}
 
-	private int[] executeChunks(final Batch batch, final int chunkSize)
-		throws SQLException
-	{
+	static void checkChunkSize(final int chunkSize) {
 		if (chunkSize < 1) {
 			throw new IllegalArgumentException("Invalid batch chunk size: " + chunkSize);
 		}
+	}
 
+	private int[] executeChunks(final Batch batch, final int chunkSize)
+		throws SQLException
+	{
+		checkChunkSize(chunkSize);
 		final var rows = batch.iterator();
 		if (!rows.hasNext()) {
 			return new int[0];

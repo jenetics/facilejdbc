@@ -70,6 +70,19 @@ public class LifecycleTest {
 	}
 
 	@Test
+	public void repeatedPrimaryFailureDoesNotInterruptCleanup() {
+		final var primary = new IOException("Shared failure");
+		final var secondary = new IOException("Later failure");
+		final Lifecycle.ExtendedCloseable<IOException> closeable = Lifecycle.ExtendedCloseable.of(
+			() -> { throw secondary; },
+			() -> { throw primary; },
+			() -> { throw primary; }
+		);
+		Assert.assertSame(Assert.expectThrows(IOException.class, closeable::close), primary);
+		Assert.assertEquals(primary.getSuppressed(), new Throwable[]{secondary});
+	}
+
+	@Test
 	public void allResourcesAreAttemptedWhenManyReleasesFail() {
 		final List<Integer> order = new ArrayList<>();
 		final var failures = IntStream.range(0, 9)

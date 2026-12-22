@@ -40,6 +40,40 @@ public class QueryPreparationTest {
 
 	private enum Preparation { QUERY, INSERT, PREPARED_QUERY }
 
+	@Test
+	public void batchPreparationAndCloseCanThrowTheSameException() {
+		final var failure = new SQLException("Driver failure");
+		final var calls = new ArrayList<String>();
+		final var statement = proxy(PreparedStatement.class, (_, method, _) -> {
+			calls.add(method.getName());
+			throw failure;
+		});
+		final var connection = proxy(Connection.class, (_, method, _) -> {
+			Assert.assertEquals(method.getName(), "prepareStatement");
+			return statement;
+		});
+		final var query = Query.of("INSERT INTO sample VALUES(:id)").withFetchSize(10);
+		final var thrown = Assert.expectThrows(SQLException.class,
+			() -> query.executeBatch(Batch.of(List.of()), connection));
+
+		Assert.assertSame(thrown, failure);
+		Assert.assertEquals(thrown.getSuppressed().length, 0);
+		Assert.assertEquals(calls, List.of("setFetchSize", "close"));
+	}
+
+	@Test
+	public void invalidChunkSizeIsRejectedBeforePreparingOrReadingRows() {
+		final var connection = proxy(Connection.class, (_, method, _) -> {
+			throw new AssertionError("Unexpected JDBC call: " + method);
+		});
+		final Batch batch = () -> { throw new AssertionError("Unexpected iteration"); };
+		final var query = Query.of("INSERT INTO sample VALUES(:id)");
+		for (int size : new int[]{0, -1}) {
+			Assert.expectThrows(IllegalArgumentException.class,
+				() -> query.executeBatch(batch, size, connection));
+		}
+	}
+
 	@Test(dataProvider = "preparationFailures")
 	public void closesStatementOnPreparationFailure(
 		final Preparation preparation,

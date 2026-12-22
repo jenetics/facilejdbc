@@ -672,6 +672,7 @@ public final class Query implements Serializable {
 		final int chunkSize,
 		final Connection conn
 	) throws SQLException {
+		PreparedQuery.checkChunkSize(chunkSize);
 		final var query = prepareQuery(conn);
 		final int[] counts;
 		try {
