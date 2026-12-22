@@ -74,7 +74,14 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  * while that child is active.
  * During a query using the bound connection, callbacks may run nested queries but cannot
  * open a child, commit or close a scope in the same transaction. This also
- * applies when executing a prepared query created by {@link Query#prepareQuery()}.
+ * applies when executing a prepared query created by {@link Query#prepareQuery()},
+ * and when explicitly passing the connection of an enclosing binding while a
+ * scope of an independent transaction is bound.
+ * <p>
+ * A failed query does not mark its scope rollback-only. If you catch the failure
+ * inside the scope and then commit, the work done before the failure is kept,
+ * including the completed chunks of a failed batch. Let the exception leave the
+ * scope, or use {@link #openSavepoint()} for recoverable work.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 3.0
@@ -82,7 +89,10 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  */
 public final class TxScope implements AutoCloseable {
 
-	private static final ScopedValue<TxScope> CURRENT = ScopedValue.newInstance();
+	// A bound scope and the binding it temporarily replaces.
+	private record Binding(TxScope scope, Binding outer) {}
+
+	private static final ScopedValue<Binding> CURRENT = ScopedValue.newInstance();
 
 	private enum Status { ACTIVE, COMMITTING, COMMITTED, FAILED, CLOSING, CLOSED }
 
@@ -200,7 +210,8 @@ public final class TxScope implements AutoCloseable {
 	public <T> T call(final SqlSupplier<? extends T> action) throws SQLException {
 		checkActive();
 		requireNonNull(action);
-		return ScopedValue.where(CURRENT, this).call(action::get);
+		final var outer = CURRENT.isBound() ? CURRENT.get() : null;
+		return ScopedValue.where(CURRENT, new Binding(this, outer)).call(action::get);
 	}
 
 	/**
@@ -241,7 +252,7 @@ public final class TxScope implements AutoCloseable {
 				"No TxScope is bound; use TxScope.call/run or an explicit Connection."
 			);
 		}
-		return CURRENT.get();
+		return CURRENT.get().scope;
 	}
 
 	ExtendedCloseable<RuntimeException> beginQuery() {
@@ -251,11 +262,14 @@ public final class TxScope implements AutoCloseable {
 	}
 
 	static ExtendedCloseable<RuntimeException> guard(final Connection conn) {
-		if (CURRENT.isBound()) {
-			final var scope = CURRENT.get();
-			if (scope.root.connection == conn) {
-				return scope.beginQuery();
+		// The connection may belong to a transaction whose binding is currently
+		// replaced by the binding of an independent transaction.
+		var binding = CURRENT.isBound() ? CURRENT.get() : null;
+		while (binding != null) {
+			if (binding.scope.root.connection == conn) {
+				return binding.scope.beginQuery();
 			}
+			binding = binding.outer;
 		}
 		return null;
 	}

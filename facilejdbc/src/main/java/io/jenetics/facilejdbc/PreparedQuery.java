@@ -124,7 +124,7 @@ public final class PreparedQuery implements AutoCloseable {
 	{
 		try (var _ = begin(); var _ = guardScope()) {
 			for (var row : batch) {
-				set(row.apply(statement.getConnection()));
+				set(row.apply(connection));
 				statement.execute();
 			}
 		}
@@ -156,7 +156,7 @@ public final class PreparedQuery implements AutoCloseable {
 		try (var _ = begin(); var _ = guardScope()) {
 			final IntStream.Builder counts = IntStream.builder();
 			for (var row : batch) {
-				set(row.apply(statement.getConnection()));
+				set(row.apply(connection));
 				counts.add(statement.executeUpdate());
 			}
 
@@ -184,7 +184,10 @@ public final class PreparedQuery implements AutoCloseable {
 	 * Each row uses the same parameter clearing, defaults and overrides as
 	 * {@link #executeUpdate(Batch)}. Rows in a chunk are bound before the
 	 * driver executes them. Use a transaction to roll back earlier chunks
-	 * if a later one fails.
+	 * if a later one fails. Catching the failure inside a {@link TxScope} and
+	 * then committing that scope keeps the earlier chunks. For recoverable
+	 * batches, use {@link TxScope#openSavepoint()} and catch the failure outside
+	 * the savepoint scope.
 	 * <p>
 	 * On failure, processing stops and the pending batch is cleared. If binding
 	 * or iteration fails with rows queued in the current chunk, or JDBC
@@ -225,14 +228,13 @@ public final class PreparedQuery implements AutoCloseable {
 			return new int[0];
 		}
 
-		final var conn = statement.getConnection();
 		IntStream.Builder counts = null;
 		do {
 			final int[] chunk;
 			int queued = 0;
 			try {
 				do {
-					set(rows.next().apply(conn));
+					set(rows.next().apply(connection));
 					// A driver may queue the row before reporting an error.
 					++queued;
 					statement.addBatch();

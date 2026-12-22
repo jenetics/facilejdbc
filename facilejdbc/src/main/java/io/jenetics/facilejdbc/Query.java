@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import io.jenetics.facilejdbc.Lifecycle.Value;
+import io.jenetics.facilejdbc.function.SqlFunction;
 
 /**
  * A {@code Query} represents an executable piece of SQL text.
@@ -615,8 +616,11 @@ public final class Query implements Serializable {
 	public void execute(final Batch batch, final Connection conn)
 		throws SQLException
 	{
-		try (var _ = TxScope.guard(conn); var query = prepareQuery(conn, null)) {
-			query.execute(batch);
+		try (var _ = TxScope.guard(conn)) {
+			execute(prepareQuery(conn, null), query -> {
+				query.execute(batch);
+				return null;
+			});
 		}
 	}
 
@@ -640,8 +644,11 @@ public final class Query implements Serializable {
 	public int[] executeUpdate(final Batch batch, final Connection conn)
 		throws SQLException
 	{
-		try (var _ = TxScope.guard(conn); var query = prepareQuery(conn, null)) {
-			return query.executeUpdate(batch);
+		try (var _ = TxScope.guard(conn)) {
+			return execute(
+				prepareQuery(conn, null),
+				query -> query.executeUpdate(batch)
+			);
 		}
 	}
 
@@ -681,18 +688,24 @@ public final class Query implements Serializable {
 	) throws SQLException {
 		PreparedQuery.checkChunkSize(chunkSize);
 		try (var _ = TxScope.guard(conn)) {
-			return executeBatch(batch, chunkSize, prepareQuery(conn, null));
+			return execute(
+				prepareQuery(conn, null),
+				query -> query.executeBatch(batch, chunkSize)
+			);
 		}
 	}
 
-	private static int[] executeBatch(
-		final Batch batch,
-		final int chunkSize,
-		final PreparedQuery query
-	) throws SQLException {
-		final int[] counts;
+	// In contrast to try-with-resources, this keeps the original failure if the
+	// driver throws the same exception instance again when closing the query.
+	private static <T> T execute(
+		final PreparedQuery query,
+		final SqlFunction<? super PreparedQuery, ? extends T> action
+	)
+		throws SQLException
+	{
+		final T result;
 		try {
-			counts = query.executeBatch(batch, chunkSize);
+			result = action.apply(query);
 		} catch (Throwable failure) {
 			try {
 				query.close();
@@ -704,7 +717,7 @@ public final class Query implements Serializable {
 			throw failure;
 		}
 		query.close();
-		return counts;
+		return result;
 	}
 
 	/**

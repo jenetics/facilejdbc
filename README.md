@@ -359,6 +359,22 @@ The returned array holds one entry per row even when chunking. If a driver
 throws `BatchUpdateException`, its counts describe the failing chunk. Earlier
 chunks may already have executed, and the caller controls commit and rollback.
 
+Catching a batch failure inside a transaction scope and then committing that
+scope keeps the earlier chunks. To recover from a failed batch, run it in a
+savepoint scope and catch the exception outside that scope:
+
+```java
+try (var tx = db.open()) {
+    try (var optional = tx.openSavepoint()) {
+        optional.run(() -> INSERT.executeBatch(batch, 1_000));
+        optional.commit();
+    } catch (SQLException _) {
+        // All chunks of the batch have been rolled back.
+    }
+    tx.commit();
+}
+```
+
 A `PreparedQuery` accepts one execution at a time. Nested or overlapping
 executions and attempts to close it during execution throw `IllegalStateException`.
 Use a separate prepared query for nested work. A binding or iteration failure
@@ -719,7 +735,8 @@ While a query uses the bound connection, callbacks can execute nested queries
 on that connection. Opening a child scope, committing or closing a scope in
 that transaction throws `IllegalStateException` until execution finishes.
 This guard also applies when you explicitly pass the same connection instance,
-including when executing an explicitly prepared statement.
+including when executing an explicitly prepared statement, and when a scope of
+an independent transaction is bound inside the binding of that connection.
 
 A `PreparedQuery` created with `prepareQuery()` requires its original `TxScope`
 to be bound and active at execution time. Executing it with a different scope

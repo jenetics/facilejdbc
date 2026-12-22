@@ -235,6 +235,66 @@ public class NativeBatchTest {
 		}
 	}
 
+	@Test(dataProvider = "databases")
+	public void explicitBatchGuardsOuterTransactionWhileAnotherIsBound(final boolean postgres)
+		throws SQLException
+	{
+		try (var outer = database(postgres).open(); var other = database(postgres).open()) {
+			final var conn = outer.connection();
+			final var label = Param.lazyValue("label", () -> {
+				assertBoundariesBlocked(outer);
+				// The other transaction is idle and stays usable.
+				try (var child = other.open()) {
+					child.commit();
+				}
+				return "outer";
+			});
+
+			outer.run(() -> other.run(() -> {
+				INSERT.executeBatch(Batch.of(List.of(value("id", 1), label)), conn);
+				INSERT.executeUpdate(Batch.of(List.of(value("id", 2), label)), conn);
+				INSERT.execute(Batch.of(List.of(value("id", 3), label)), conn);
+
+				// A failed batch releases the guard of the outer transaction.
+				Assert.expectThrows(SQLException.class, () -> INSERT.executeBatch(
+					Batch.of(List.of(value("id", 4), Param.lazyValue("label", () -> {
+						throw new SQLException("Binding failed");
+					}))), conn));
+			}));
+			try (var child = outer.open()) {
+				child.commit();
+			}
+
+			Assert.assertEquals(Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list(), conn), List.of(1, 2, 3));
+			other.commit();
+		}
+	}
+
+	@Test
+	public void rowBindersReceiveTheSuppliedConnection() throws SQLException {
+		try (var tx = database(false).open()) {
+			final var physical = tx.connection();
+			// Like some pools: statements expose the physical connection.
+			final var pooled = (Connection)Proxy.newProxyInstance(
+				Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+				(_, method, args) -> method.invoke(physical, args)
+			);
+			final var seen = new ArrayList<Connection>();
+			final Dctor<Item> dctor = (item, conn) -> {
+				seen.add(conn);
+				return Dctor.of(Item.class).unapply(item, conn);
+			};
+
+			INSERT.execute(Batch.of(List.of(new Item(1, "a")), dctor), pooled);
+			INSERT.executeUpdate(Batch.of(List.of(new Item(2, "b")), dctor), pooled);
+			INSERT.executeBatch(Batch.of(List.of(new Item(3, "c")), dctor), pooled);
+
+			Assert.assertEquals(seen.size(), 3);
+			seen.forEach(conn -> Assert.assertSame(conn, pooled));
+		}
+	}
+
 	@DataProvider
 	public Object[][] uncertainBatchOperations() {
 		return new Object[][] {{"addBatch"}, {"executeBatch"}};
@@ -376,15 +436,35 @@ public class NativeBatchTest {
 		Assert.assertEquals(thrown.getSuppressed().length, 0);
 	}
 
-	@Test
-	public void queryCloseCannotMaskTheSameExecutionFailure() {
+	@DataProvider
+	public Object[][] batchExecutions() {
+		return new Object[][] {
+			{"execute", (BatchExecution)(batch, conn) -> INSERT.execute(batch, conn)},
+			{"executeUpdate", (BatchExecution)(batch, conn) -> INSERT.executeUpdate(batch, conn)},
+			{"executeBatch", (BatchExecution)(batch, conn) -> INSERT.executeBatch(batch, conn)}
+		};
+	}
+
+	@FunctionalInterface
+	private interface BatchExecution {
+		void execute(final Batch batch, final Connection conn) throws SQLException;
+	}
+
+	@Test(dataProvider = "batchExecutions")
+	public void queryCloseCannotMaskTheSameExecutionFailure(
+		final String operation,
+		final BatchExecution execution
+	) {
 		final var failure = new SQLException("Driver failure");
 		final var closed = new AtomicInteger();
 		final var statement = (PreparedStatement)Proxy.newProxyInstance(
 			PreparedStatement.class.getClassLoader(), new Class<?>[]{PreparedStatement.class},
 			(_, method, _) -> switch (method.getName()) {
 				case "getConnection", "clearParameters", "addBatch", "clearBatch" -> null;
-				case "executeBatch" -> throw failure;
+				case "execute", "executeUpdate", "executeBatch" -> {
+					Assert.assertEquals(method.getName(), operation);
+					throw failure;
+				}
 				case "close" -> { closed.incrementAndGet(); throw failure; }
 				default -> throw new AssertionError(method);
 			}
@@ -398,7 +478,7 @@ public class NativeBatchTest {
 		);
 		final var batch = Batch.of(List.of(List.<SingleParam>of()));
 		Assert.assertSame(Assert.expectThrows(SQLException.class,
-			() -> INSERT.executeBatch(batch, connection)), failure);
+			() -> execution.execute(batch, connection)), failure);
 		Assert.assertEquals(closed.get(), 1);
 	}
 
