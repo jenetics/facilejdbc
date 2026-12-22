@@ -543,7 +543,7 @@ Scopes are confined to their opening thread and must be closed in reverse openin
 
 Use the scoped connection only within its lifetime. Do not directly commit, roll back, close or change its autocommit mode; consume result streams before committing. The factory must supply a fresh connection without outstanding caller work. The root restores its original autocommit mode after successful commit or rollback. If rollback fails, it skips restoration to avoid implicitly committing unresolved work, and still attempts to close the connection. Cleanup failures are reported, with additional failures suppressed; try-with-resources preserves an exception from the work as the primary failure.
 
-The `Transaction` interface and its methods, plus `Transactional.transaction()` and `Transactional.txm(...)`, are deprecated since 3.0 and retained for compatibility. Their existing callback behavior and legacy strategy overrides remain unchanged. The new `open()` API does not invoke `txm` overrides. Do not mix the legacy transaction helpers with a `TxScope` connection; migrate callback bodies into a try-with-resources scope with an explicit final `commit()`.
+`TxScope` replaces the former callback transaction API in 3.0. The `Transaction` interface, `Transactional.transaction()` and `Transactional.txm(...)` have been removed. Migrate callback bodies into a try-with-resources scope with an explicit final `commit()`.
 
 
 ### Implicit connection context

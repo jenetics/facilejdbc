@@ -917,42 +917,6 @@ public class TxScopeTest {
 		Assert.assertEquals(probe.count("close"), 1);
 	}
 
-	@Test
-	@SuppressWarnings("deprecation")
-	public void legacyApiStillUsesItsStrategyAndClosesConnection() throws SQLException {
-		final var probe = new Probe();
-		final var calls = new AtomicInteger();
-		final var source = new Transactional() {
-			@Override public Connection connection() { return probe.connection; }
-			@Override public <T> T txm(Connection conn, SqlSupplier<? extends T> block)
-				throws SQLException
-			{
-				calls.incrementAndGet();
-				return Transaction.txm(conn, block);
-			}
-		};
-		Assert.assertEquals(source.transaction().apply(conn -> 42), Integer.valueOf(42));
-		Assert.assertEquals(calls.get(), 1);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertTrue(probe.closed);
-	}
-
-	@Test
-	@SuppressWarnings("deprecation")
-	public void openDoesNotInvokeLegacyStrategy() throws SQLException {
-		final var probe = new Probe();
-		final var source = new Transactional() {
-			@Override public Connection connection() { return probe.connection; }
-			@Override public <T> T txm(Connection conn, SqlSupplier<? extends T> block) {
-				throw new AssertionError("Legacy strategy invoked");
-			}
-		};
-		try (var root = source.open()) {
-			root.commit();
-		}
-		Assert.assertEquals(probe.count("commit"), 1);
-	}
-
 	private static void insert(final TxScope scope, final int id) throws SQLException {
 		Query.of("INSERT INTO sample VALUES(:id)")
 			.on(Param.value("id", id)).executeUpdate(scope.connection());
