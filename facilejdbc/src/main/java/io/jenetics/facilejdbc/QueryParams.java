@@ -24,7 +24,9 @@ import static java.util.Objects.requireNonNull;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +37,7 @@ import java.util.Set;
  * Immutable query bindings, retaining named parameters for SQL expansion and
  * record binders in their original application order.
  */
-final class QueryParams implements ParamValues {
+final class QueryParams implements TrackedValues {
 
 	static final QueryParams EMPTY = new QueryParams(List.of());
 
@@ -99,16 +101,55 @@ final class QueryParams implements ParamValues {
 		return sql;
 	}
 
-	@Override
-	public void set(final List<String> names, final PreparedStatement stmt)
-		throws SQLException
-	{
+	/**
+	 * Check that all named parameters are defined by the expanded query. Record
+	 * binders may supply more values than the query needs.
+	 *
+	 * @throws IllegalArgumentException if at least one parameter is unknown
+	 */
+	void checkNames(final Sql expanded) {
+		final var names = expanded.paramNameSet();
+		final var unknown = new HashSet<String>();
 		for (var binding : bindings) {
-			binding.set(names, stmt);
+			if (binding instanceof NamedParams named) {
+				for (var param : named.params.values()) {
+					if (!isDefined(param, names)) {
+						unknown.add(param.name());
+					}
+				}
+			}
+		}
+		if (!unknown.isEmpty()) {
+			throw Errors.unknownParams(unknown, names);
 		}
 	}
 
-	private static final class NamedParams implements ParamValues {
+	private static boolean isDefined(final Param param, final Set<String> names) {
+		return switch (param) {
+			case SingleParam single -> names.contains(single.name());
+			case MultiParam multi -> {
+				// The first element may itself have been expanded.
+				final String prefix = multi.name() + "[";
+				yield names.contains(Sql.name(multi.name(), 0)) ||
+					names.stream().anyMatch(name -> name.startsWith(prefix));
+			}
+		};
+	}
+
+	@Override
+	public void set(
+		final List<String> names,
+		final PreparedStatement stmt,
+		final BitSet bound
+	)
+		throws SQLException
+	{
+		for (var binding : bindings) {
+			TrackedValues.set(binding, names, stmt, bound);
+		}
+	}
+
+	private static final class NamedParams implements TrackedValues {
 		private static final NamedParams EMPTY = new NamedParams(Map.of());
 
 		private final Map<String, Param> params;
@@ -185,10 +226,14 @@ final class QueryParams implements ParamValues {
 		}
 
 		@Override
-		public void set(final List<String> names, final PreparedStatement stmt)
+		public void set(
+			final List<String> names,
+			final PreparedStatement stmt,
+			final BitSet bound
+		)
 			throws SQLException
 		{
-			values.set(names, stmt);
+			values.set(names, stmt, bound);
 		}
 	}
 

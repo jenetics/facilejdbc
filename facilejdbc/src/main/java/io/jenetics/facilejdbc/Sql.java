@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -83,6 +84,7 @@ final class Sql {
 	private final List<Token> tokens;
 
 	private List<String> paramNames = null;
+	private Set<String> paramNameSet = null;
 
 	private Sql(final String string, final List<Token> tokens) {
 		this.string = requireNonNull(string);
@@ -144,6 +146,20 @@ final class Sql {
 				.map(Param.class::cast)
 				.map(p -> p.name)
 				.toList();
+		}
+
+		return names;
+	}
+
+	/**
+	 * Return the distinct parameter names.
+	 *
+	 * @return the distinct parameter names
+	 */
+	Set<String> paramNameSet() {
+		Set<String> names = paramNameSet;
+		if (names == null) {
+			paramNameSet = names = Set.copyOf(paramNames());
 		}
 
 		return names;

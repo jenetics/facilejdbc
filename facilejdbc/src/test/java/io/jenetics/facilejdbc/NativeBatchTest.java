@@ -46,6 +46,8 @@ public class NativeBatchTest {
 		"INSERT INTO sample(id, label) VALUES(:id, :label)"
 	);
 
+	private static final Query DELETE = Query.of("DELETE FROM sample");
+
 	public record Item(int id, String label) {}
 
 	@DataProvider
@@ -592,17 +594,17 @@ public class NativeBatchTest {
 		return new Object[][] {
 			{
 				"execute",
-				(BatchExecution)(batch, conn) -> INSERT.execute(batch, conn)
+				(BatchExecution)(batch, conn) -> DELETE.execute(batch, conn)
 			},
 			{
 				"executeUpdate",
-				(BatchExecution)(batch, conn) -> INSERT.executeUpdate(
+				(BatchExecution)(batch, conn) -> DELETE.executeUpdate(
 					batch, conn
 				)
 			},
 			{
 				"executeBatch",
-				(BatchExecution)(batch, conn) -> INSERT.executeBatch(
+				(BatchExecution)(batch, conn) -> DELETE.executeBatch(
 					batch, conn
 				)
 			}

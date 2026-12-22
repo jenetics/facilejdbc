@@ -39,9 +39,11 @@ import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import io.jenetics.facilejdbc.Lifecycle.Value;
@@ -78,6 +80,13 @@ import io.jenetics.facilejdbc.function.SqlFunction;
  *         """
  *     );
  * }
+ * <p>
+ * <b>Parameter names</b>
+ * <p>
+ * Binding a named parameter which isn't defined by the query throws an
+ * {@link IllegalArgumentException}. Executing a query with unbound parameters
+ * throws an {@link SQLException} which lists the missing names. Parameters set by
+ * a custom {@link ParamValues} implementation are checked by the JDBC driver only.
  * <p>
  * <b>Implicit connections</b>
  * <p>
@@ -289,12 +298,17 @@ public final class Query implements Serializable {
 	 * @param params the query parameters
 	 * @return a new query object with the set parameters
 	 * @throws NullPointerException if the given {@code params} is {@code null}
+	 * @throws IllegalArgumentException if a parameter isn't defined by the query
 	 */
 	public Query on(final Iterable<? extends Param> params) {
 		final var values = this.values.on(params);
-		return values == this.values
-			? this
-			: new Query(template, values, fetchSize, timeout);
+		if (values == this.values) {
+			return this;
+		}
+
+		final var query = new Query(template, values, fetchSize, timeout);
+		values.checkNames(query.sql);
+		return query;
 	}
 
 	/**
@@ -308,8 +322,7 @@ public final class Query implements Serializable {
 	 * @param params the query parameters
 	 * @return a new query object with the set parameters
 	 * @throws NullPointerException if the given {@code params} is {@code null}
-	 * @throws IllegalArgumentException if another type then {@link SingleParam}
-	 *         or {@link MultiParam} is given
+	 * @throws IllegalArgumentException if a parameter isn't defined by the query
 	 */
 	public Query on(final Param... params) {
 		return on(asList(params));
@@ -326,6 +339,7 @@ public final class Query implements Serializable {
 	 * @param params the query parameters
 	 * @return a new query object with the set parameters
 	 * @throws NullPointerException if the given {@code params} is {@code null}
+	 * @throws IllegalArgumentException if a parameter isn't defined by the query
 	 */
 	public Query on(final Map<String, ?> params) {
 		return on(
@@ -336,7 +350,8 @@ public final class Query implements Serializable {
 	}
 
 	/**
-	 * Return a new query object with the given query parameter values.
+	 * Return a new query object with the given query parameter values. The
+	 * deconstructor may supply more values than the query needs.
 	 *
 	 * @param record the query parameters
 	 * @param dctor the deconstructor used to <em>split</em> the parameters
@@ -348,9 +363,12 @@ public final class Query implements Serializable {
 		requireNonNull(record);
 		requireNonNull(dctor);
 
-		final ParamValues values = (params, stmt) -> dctor
-			.unapply(record, stmt.getConnection())
-			.set(params, stmt);
+		final TrackedValues values = (params, stmt, bound) -> TrackedValues.set(
+			dctor.unapply(record, stmt.getConnection()),
+			params,
+			stmt,
+			bound
+		);
 
 		return new Query(template, this.values.andThen(values), fetchSize, timeout);
 	}
@@ -450,20 +468,28 @@ public final class Query implements Serializable {
 	private PreparedStatement prepare(final Connection conn)
 		throws SQLException
 	{
-		return prepare(conn.prepareStatement(sql()), values);
+		return bind(conn.prepareStatement(sql()));
 	}
 
-	private PreparedStatement prepare(
-		final PreparedStatement stmt,
-		final ParamValues values
-	)
+	private PreparedStatement bind(final PreparedStatement stmt)
 		throws SQLException
 	{
 		final var result = Value.of(stmt, Statement::close);
 		result.trying(statement -> {
-			values.set(paramNames(), statement);
+			final var names = paramNames();
+			final var bound = new BitSet(names.size());
+			values.set(names, statement, bound);
+			TrackedValues.check(names, bound);
 			setParams(statement);
 		});
+		return result.get();
+	}
+
+	private PreparedStatement configure(final PreparedStatement stmt)
+		throws SQLException
+	{
+		final var result = Value.of(stmt, Statement::close);
+		result.trying(this::setParams);
 		return result.get();
 	}
 
@@ -552,10 +578,10 @@ public final class Query implements Serializable {
 	private PreparedStatement prepareInsert(final Connection conn)
 		throws SQLException
 	{
-		return prepare(conn.prepareStatement(
+		return bind(conn.prepareStatement(
 			sql.string(),
 			RETURN_GENERATED_KEYS
-		), values);
+		));
 	}
 
 	private static <K> Optional<K> readId(
@@ -590,7 +616,9 @@ public final class Query implements Serializable {
 	public Optional<Long> executeInsert(final Connection conn)
 		throws SQLException
 	{
-		return executeInsert(RowParser.int64(1), conn);
+		// Some drivers may return a row with a NULL key.
+		return executeInsert(RowParser.int64(1).optional(), conn)
+			.flatMap(Function.identity());
 	}
 
 
@@ -742,7 +770,7 @@ public final class Query implements Serializable {
 		throws SQLException
 	{
 		return new PreparedQuery(
-			prepare(conn.prepareStatement(sql()), ParamValues.EMPTY),
+			configure(conn.prepareStatement(sql())),
 			paramNames(),
 			values,
 			conn,

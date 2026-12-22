@@ -167,9 +167,13 @@ final List<Optional<Integer>> counts = Query.of("SELECT pages FROM book ORDER BY
     .as(pages.list(), conn);
 ```
 
-Apply `optional()` directly to a numeric or boolean column parser before calling
-`map`. This preserves the distinction between SQL `NULL` and a stored zero or
-`false`. For custom and composed parsers, `optional()` wraps the parser's return
+The numeric and boolean parsers `int8`, `int16`, `int32`, `int64`, `float32`,
+`float64` and `bool` throw an `SQLException` naming the column if they read SQL
+`NULL`. Apply `optional()` directly to such a parser, before calling `map`, if the
+column is nullable. The same applies to records: a primitive component rejects SQL
+`NULL`, so use the wrapper class, like `Integer`, for nullable columns.
+
+For custom and composed parsers, `optional()` wraps the parser's return
 value, with `null` becoming `Optional.empty()`. A custom parser that uses a
 primitive getter such as `row.getInt(...)` must check `row.wasNull()` immediately
 after the read to detect SQL `NULL`. Missing columns and parsing errors propagate.
@@ -401,6 +405,24 @@ Query.of("INSERT INTO person(id, name) VALUES(:id, :name)")
         conn
     );
 ``` 
+
+### Parameter name checks
+
+Misspelled parameter names are reported with the affected names:
+
+```java
+final var insert = Query.of("INSERT INTO person(name, email) VALUES(:name, :email)");
+
+// IllegalArgumentException: Unknown query parameters: [nmae]. ...
+insert.on(value("nmae", "Peter"));
+
+// SQLException: Missing values for query parameters: [email].
+insert.on(value("name", "Peter")).executeUpdate(conn);
+```
+
+The same checks apply to each row of a batch. A `Dctor` or record may supply more
+values than the query needs, so you can share it between queries. Parameters set by
+a custom `ParamValues` implementation are only checked by the JDBC driver.
 
 ### Multi-value parameter
 
@@ -771,6 +793,10 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 
 * `RowParser.single()`, `singleOpt()` and `singleNull()` now reject multiple rows.
   To keep the previous behavior, use [`first()`, `firstOpt()` and `firstNull()`](#selecting-one-row), respectively.
+* The numeric and boolean `RowParser`s, and primitive record components, now throw an
+  `SQLException` for SQL `NULL` instead of returning `0` or `false`.
+  Use [`optional()`](#optional-column-values) for nullable columns.
+* [Unknown and missing parameter names](#parameter-name-checks) are now rejected.
 
 #### Improvements
 

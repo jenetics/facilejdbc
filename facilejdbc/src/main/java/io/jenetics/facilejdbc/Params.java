@@ -23,9 +23,12 @@ import static java.util.Objects.requireNonNull;
 
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Collects a list of {@link SingleParam} object into a {@link ParamValues} object.
@@ -34,7 +37,7 @@ import java.util.Map;
  * @version 1.0
  * @since 1.0
  */
-final class Params implements ParamValues {
+final class Params implements TrackedValues {
 
 	private final Map<String, SingleParam> params;
 
@@ -60,7 +63,11 @@ final class Params implements ParamValues {
 	}
 
 	@Override
-	public void set(final List<String> paramNames, final PreparedStatement stmt)
+	public void set(
+		final List<String> paramNames,
+		final PreparedStatement stmt,
+		final BitSet bound
+	)
 		throws SQLException
 	{
 		int index = 0;
@@ -69,7 +76,21 @@ final class Params implements ParamValues {
 			final SingleParam param = params.get(name);
 			if (param != null) {
 				param.value().set(index, stmt);
+				bound.set(index - 1);
 			}
+		}
+	}
+
+	/**
+	 * Check that all parameters are defined by the query.
+	 *
+	 * @throws IllegalArgumentException if at least one parameter is unknown
+	 */
+	void checkNames(final Set<String> paramNames) {
+		if (!paramNames.containsAll(params.keySet())) {
+			final var unknown = new HashSet<>(params.keySet());
+			unknown.removeAll(paramNames);
+			throw Errors.unknownParams(unknown, paramNames);
 		}
 	}
 
@@ -77,7 +98,7 @@ final class Params implements ParamValues {
 	public ParamValues andThen(final ParamValues after) {
 		return after instanceof Params p
 			? andThen(p)
-			: ParamValues.super.andThen(after);
+			: TrackedValues.super.andThen(after);
 	}
 
 	private Params andThen(final Params after) {

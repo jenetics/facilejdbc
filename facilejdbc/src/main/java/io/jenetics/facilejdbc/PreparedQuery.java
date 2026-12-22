@@ -24,7 +24,9 @@ import static java.util.Objects.requireNonNull;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.BitSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
@@ -37,8 +39,11 @@ import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
  * Before each execution, including each row of a batch, the statement parameters
  * are cleared and the parameters bound on the original {@link Query} are
  * reapplied. The current row's parameters override these query parameters.
- * Parameters omitted by both the query and the current row remain unset and
- * are handled by the JDBC driver. Values from previous rows are never reused.
+ * Values from previous rows are never reused. Parameters omitted by both the
+ * query and the current row cause an {@link SQLException} which lists their
+ * names. Rows of named parameters which aren't defined by the query are rejected
+ * with an {@link IllegalArgumentException}. A {@link Dctor} may supply more values
+ * than the query needs.
  * <p>
  * Only one execution may be active at a time. Overlapping executions and
  * attempts to close the query during execution throw {@link IllegalStateException}.
@@ -57,6 +62,7 @@ public final class PreparedQuery implements AutoCloseable {
 	private final AtomicReference<Status> status = new AtomicReference<>(Status.READY);
 	private final PreparedStatement statement;
 	private final List<String> paramNames;
+	private final Set<String> paramNameSet;
 	private final ParamValues values;
 	private final Connection connection;
 	private final TxScope scope;
@@ -78,6 +84,7 @@ public final class PreparedQuery implements AutoCloseable {
 	) {
 		this.statement = requireNonNull(statement);
 		this.paramNames = requireNonNull(paramNames);
+		this.paramNameSet = Set.copyOf(paramNames);
 		this.values = requireNonNull(values);
 		this.connection = connection;
 		this.scope = scope;
@@ -102,9 +109,14 @@ public final class PreparedQuery implements AutoCloseable {
 	}
 
 	private void set(final ParamValues row) throws SQLException {
+		if (row instanceof Params params) {
+			params.checkNames(paramNameSet);
+		}
 		statement.clearParameters();
-		values.set(paramNames, statement);
-		row.set(paramNames, statement);
+		final var bound = new BitSet(paramNames.size());
+		TrackedValues.set(values, paramNames, statement, bound);
+		TrackedValues.set(row, paramNames, statement, bound);
+		TrackedValues.check(paramNames, bound);
 	}
 
 	/**

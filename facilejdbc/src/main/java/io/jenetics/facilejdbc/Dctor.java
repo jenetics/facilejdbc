@@ -165,7 +165,7 @@ public interface Dctor<T> {
 				}
 			));
 
-		return (record, conn) -> (params, stmt) -> {
+		return (record, conn) -> (TrackedValues)(params, stmt, bound) -> {
 			if (!fieldMap.isEmpty()) {
 				int index = 0;
 				for (String name : params) {
@@ -173,6 +173,7 @@ public interface Dctor<T> {
 					final Field<? super T> field = fieldMap.get(name);
 					if (field != null) {
 						field.value(record, conn).set(index, stmt);
+						bound.set(index - 1);
 					}
 				}
 			}

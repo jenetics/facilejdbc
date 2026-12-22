@@ -19,6 +19,7 @@
  */
 package io.jenetics.facilejdbc;
 
+import static java.lang.invoke.MethodType.methodType;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toMap;
 import static io.jenetics.facilejdbc.Dctor.field;
@@ -334,7 +335,9 @@ public final class Records {
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type}. This
 	 * method gives you the greatest flexibility in creating row-parser
-	 * instances.
+	 * instances. The parser throws an {@link java.sql.SQLException} if the value
+	 * of a primitive record component is SQL {@code NULL}. Use the wrapper class
+	 * for nullable columns.
 	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
@@ -377,6 +380,11 @@ public final class Records {
 			.map(toColumnName)
 			.toArray(String[]::new);
 
+		// JDBC drivers aren't required to support primitive classes.
+		final Class<?>[] columnTypes = Stream.of(components)
+			.map(component -> methodType(component.getType()).wrap().returnType())
+			.toArray(Class<?>[]::new);
+
 		final var ctor = ctor(type);
 
 		return (row, conn) -> {
@@ -386,9 +394,13 @@ public final class Records {
 				if (field != null) {
 					values[i] = field.parse(row, conn);
 				} else {
-					values[i] = row.getObject(
-						columnNames[i],
-						components[i].getType()
+					values[i] = row.getObject(columnNames[i], columnTypes[i]);
+				}
+				if (values[i] == null && components[i].getType().isPrimitive()) {
+					throw Errors.nullComponent(
+						type,
+						components[i].getName(),
+						columnNames[i]
 					);
 				}
 			}

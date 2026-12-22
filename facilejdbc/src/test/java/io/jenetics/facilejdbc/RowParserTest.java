@@ -197,14 +197,109 @@ public class RowParserTest {
 				.isThrownBy(() -> query.as(
 					RowParser.optional("missing", String.class).first(), conn
 				));
-			assertThat(query.as(numbers.list(), conn))
-				.isEqualTo(List.of(0, 0, 7));
-			assertThat(query.as(flags.list(), conn))
-				.isEqualTo(List.of(false, false, true));
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() -> query.as(numbers.list(), conn))
+				.withMessageContaining("column 'n'");
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() -> query.as(flags.list(), conn))
+				.withMessageContaining("column '2'");
 			assertThat(query.as(numbers.optional().firstOpt(), conn))
 				.isEqualTo(Optional.of(Optional.empty()));
 			assertThatExceptionOfType(SQLException.class)
 				.isThrownBy(() -> query.as(numbers.optional().single(), conn));
+		}
+	}
+
+	@Test(dataProvider = "primitiveParsers")
+	public void primitiveParsersRejectNull(
+		final RowParser<?> parser,
+		final Object zero
+	) throws SQLException {
+		final var nulls = Query.of(
+			"SELECT CAST(NULL AS INT) AS n FROM (VALUES(0))"
+		);
+		final var zeros = Query.of("SELECT 0 AS n FROM (VALUES(0))");
+		try (var conn = connection()) {
+			final var error = catchThrowableOfType(
+				SQLException.class,
+				() -> nulls.as(parser.map(v -> v).single(), conn)
+			);
+			assertThat(error.getSQLState()).isEqualTo("22002");
+			assertThat(nulls.as(parser.optional().single(), conn))
+				.isEqualTo(Optional.empty());
+			assertThat(zeros.as(parser.single(), conn)).isEqualTo(zero);
+			assertThat(zeros.as(parser.optional().single(), conn))
+				.isEqualTo(Optional.of(zero));
+		}
+	}
+
+	@DataProvider
+	public Object[][] primitiveParsers() {
+		return new Object[][] {
+			{RowParser.int8("n"), (byte)0}, {RowParser.int8(1), (byte)0},
+			{RowParser.int16("n"), (short)0}, {RowParser.int16(1), (short)0},
+			{RowParser.int32("n"), 0}, {RowParser.int32(1), 0},
+			{RowParser.int64("n"), 0L}, {RowParser.int64(1), 0L},
+			{RowParser.float32("n"), 0F}, {RowParser.float32(1), 0F},
+			{RowParser.float64("n"), 0D}, {RowParser.float64(1), 0D},
+			{RowParser.bool("n"), false}, {RowParser.bool(1), false}
+		};
+	}
+
+	public record Primitives(
+		byte int8,
+		short int16,
+		int int32,
+		long int64,
+		float float32,
+		double float64,
+		boolean flag
+	) {}
+
+	public record Nullable(Integer id, String name) {}
+
+	@Test
+	public void recordsSupportAllPrimitiveComponents() throws SQLException {
+		final var query = Query.of("""
+			SELECT CAST(1 AS TINYINT) AS int8, CAST(2 AS SMALLINT) AS int16,
+			       CAST(3 AS INTEGER) AS int32, CAST(4 AS BIGINT) AS int64,
+			       CAST(5 AS DOUBLE) AS float32, CAST(6 AS DOUBLE) AS float64,
+			       TRUE AS flag
+			FROM (VALUES(0))
+			""");
+		final var parser = Records.parserWithFields(
+			Primitives.class,
+			Map.of(
+				"int8", RowParser.int8("int8"),
+				"int16", RowParser.int16("int16"),
+				"float32", RowParser.float32("float32")
+			)
+		);
+		try (var conn = connection()) {
+			assertThat(query.as(parser.single(), conn))
+				.isEqualTo(new Primitives((byte)1, (short)2, 3, 4, 5, 6, true));
+		}
+	}
+
+	@Test
+	public void primitiveRecordComponentsRejectNull() throws SQLException {
+		final var query = Query.of("""
+			SELECT CAST(NULL AS INT) AS id, 'x' AS name FROM (VALUES(0))
+			""");
+		final var custom = Records.<Person>parserWithFields(
+			Person.class,
+			Map.of("id", RowParser.scalar("id", Integer.class))
+		);
+		try (var conn = connection()) {
+			for (var parser : List.of(RowParser.record(Person.class), custom)) {
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(() -> query.as(parser.single(), conn))
+					.withMessageContaining("Person.id")
+					.withMessageContaining("column 'id'");
+			}
+			assertThat(
+				query.as(RowParser.record(Nullable.class).single(), conn)
+			).isEqualTo(new Nullable(null, "x"));
 		}
 	}
 

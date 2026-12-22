@@ -63,6 +63,11 @@ import io.jenetics.facilejdbc.function.SqlFunction2;
  * );
  * }
  * <p>
+ * The numeric and boolean parsers for primitive values, like {@link #int32(String)}
+ * or {@link #bool(String)}, throw an {@link SQLException} if the column is SQL
+ * {@code NULL}. Use {@link #optional()} for nullable columns. All other column
+ * parsers return {@code null} for SQL {@code NULL}.
+ * <p>
  * If you are using <em>records</em> as entity objects, the creation of
  * row-parser instances is even simpler.
  * {@snippet lang="java":
@@ -162,9 +167,10 @@ public interface RowParser<T> {
 
 	/**
 	 * Wrap the parsed value in an {@link Optional}. A {@code null} result
-	 * becomes {@link Optional#empty()}. Apply this method directly to a
-	 * built-in column parser to distinguish SQL {@code NULL} from zero or
-	 * {@code false} before mapping the value.
+	 * becomes {@link Optional#empty()}. The built-in numeric and boolean column
+	 * parsers throw an {@link SQLException} for SQL {@code NULL}. Apply this
+	 * method directly to such a parser, before mapping the value, if the column
+	 * is nullable.
 	 * {@snippet lang="java":
 	 * final RowParser<Optional<Integer>> pages = RowParser.int32("pages").optional();
 	 * final List<Optional<Integer>> counts = Query.of("SELECT pages FROM book")
@@ -605,13 +611,20 @@ public interface RowParser<T> {
 		return (row, _) -> row.getObject(name, type);
 	}
 
-	// Only the getter knows which column was read last. Preserve JDBC's
-	// primitive defaults unless the caller explicitly requests optional().
-	private static <T> RowParser<T> primitive(final SqlFunction<Row, T> getter) {
+	// JDBC returns a default value when reading SQL NULL as a primitive. Fail
+	// instead, unless the caller explicitly requests optional().
+	private static <T> RowParser<T> primitive(
+		final Object column,
+		final SqlFunction<Row, T> getter
+	) {
 		return new RowParser<>() {
 			@Override
 			public T parse(final Row row, final Connection conn) throws SQLException {
-				return getter.apply(row);
+				final T value = getter.apply(row);
+				if (row.wasNull()) {
+					throw Errors.nullColumn(column);
+				}
+				return value;
 			}
 
 			@Override
@@ -633,7 +646,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Byte> int8(final String name) {
-		return primitive(row -> row.getByte(name));
+		return primitive(name, row -> row.getByte(name));
 	}
 
 	/**
@@ -645,7 +658,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Byte> int8(final int index) {
-		return primitive(row -> row.getByte(index));
+		return primitive(index, row -> row.getByte(index));
 	}
 
 	/**
@@ -657,7 +670,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Short> int16(final String name) {
-		return primitive(row -> row.getShort(name));
+		return primitive(name, row -> row.getShort(name));
 	}
 
 	/**
@@ -669,7 +682,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Short> int16(final int index) {
-		return primitive(row -> row.getShort(index));
+		return primitive(index, row -> row.getShort(index));
 	}
 
 	/**
@@ -679,7 +692,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Integer> int32(final String name) {
-		return primitive(row -> row.getInt(name));
+		return primitive(name, row -> row.getInt(name));
 	}
 
 	/**
@@ -689,7 +702,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Integer> int32(final int index) {
-		return primitive(row -> row.getInt(index));
+		return primitive(index, row -> row.getInt(index));
 	}
 
 	/**
@@ -699,7 +712,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Long> int64(final String name) {
-		return primitive(row -> row.getLong(name));
+		return primitive(name, row -> row.getLong(name));
 	}
 
 	/**
@@ -709,7 +722,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Long> int64(final int index) {
-		return primitive(row -> row.getLong(index));
+		return primitive(index, row -> row.getLong(index));
 	}
 
 	/**
@@ -721,7 +734,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Float> float32(final String name) {
-		return primitive(row -> row.getFloat(name));
+		return primitive(name, row -> row.getFloat(name));
 	}
 
 	/**
@@ -733,7 +746,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Float> float32(final int index) {
-		return primitive(row -> row.getFloat(index));
+		return primitive(index, row -> row.getFloat(index));
 	}
 
 	/**
@@ -745,7 +758,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Double> float64(final String name) {
-		return primitive(row -> row.getDouble(name));
+		return primitive(name, row -> row.getDouble(name));
 	}
 
 	/**
@@ -757,7 +770,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Double> float64(final int index) {
-		return primitive(row -> row.getDouble(index));
+		return primitive(index, row -> row.getDouble(index));
 	}
 
 	/**
@@ -793,7 +806,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Boolean> bool(final String name) {
-		return primitive(row -> row.getBoolean(name));
+		return primitive(name, row -> row.getBoolean(name));
 	}
 
 	/**
@@ -805,7 +818,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Boolean> bool(final int index) {
-		return primitive(row -> row.getBoolean(index));
+		return primitive(index, row -> row.getBoolean(index));
 	}
 
 	/**
