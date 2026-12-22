@@ -19,15 +19,16 @@
  */
 package io.jenetics.facilejdbc.testdb.gpx;
 
-import io.jenetics.facilejdbc.Dctor;
-import io.jenetics.facilejdbc.Query;
-import io.jenetics.facilejdbc.RowParser;
-import io.jenetics.jpx.Bounds;
+import static io.jenetics.facilejdbc.Dctor.field;
+import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.SQLException;
 
-import static io.jenetics.facilejdbc.Dctor.field;
-import static io.jenetics.facilejdbc.Param.value;
+import io.jenetics.facilejdbc.Dctor;
+import io.jenetics.facilejdbc.Query;
+import io.jenetics.facilejdbc.RowParser;
+
+import io.jenetics.jpx.Bounds;
 
 final class BoundsAccess {
 
