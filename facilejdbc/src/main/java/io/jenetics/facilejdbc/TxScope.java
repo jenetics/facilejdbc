@@ -72,6 +72,8 @@ import io.jenetics.facilejdbc.function.SqlSupplier;
  * explicit. Opening a child requires its own call or run to use implicit queries
  * while that child is active.
  *
+ * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
+ * @version 3.0
  * @since 3.0
  */
 public final class TxScope implements AutoCloseable {
@@ -248,7 +250,12 @@ public final class TxScope implements AutoCloseable {
 		checkActive();
 		root.operationInProgress = true;
 		try {
-			return new TxScope(root, this, root.connection.setSavepoint(), new Boundary());
+			return new TxScope(
+				root,
+				this,
+				root.connection.setSavepoint(),
+				new Boundary()
+			);
 		} catch (Throwable failure) {
 			root.boundary.mark(failure);
 			throw failure;
@@ -276,6 +283,7 @@ public final class TxScope implements AutoCloseable {
 			status = Status.FAILED;
 			throw new SQLException("Transaction scope is marked rollback-only.", cause);
 		}
+
 		status = Status.COMMITTING;
 		root.operationInProgress = true;
 		try {
@@ -328,14 +336,17 @@ public final class TxScope implements AutoCloseable {
 	@Override
 	public void close() throws SQLException {
 		checkOwner();
+
 		if (status == Status.CLOSING || status == Status.CLOSED) {
 			return;
 		}
 		checkIdle();
+
 		if (parent == null && root.current != this) {
 			abortOpenChildren();
 		}
 		checkCurrent();
+
 		final boolean committed = status == Status.COMMITTED;
 		status = Status.CLOSING;
 		root.operationInProgress = true;
@@ -354,7 +365,7 @@ public final class TxScope implements AutoCloseable {
 		}
 	}
 
-	private void abortOpenChildren() throws SQLException {
+	private void abortOpenChildren() {
 		final var failure = new IllegalStateException(
 			"Root scope closed with open children; transaction aborted."
 		);
@@ -418,13 +429,17 @@ public final class TxScope implements AutoCloseable {
 
 	private void checkOwner() {
 		if (Thread.currentThread() != root.owner) {
-			throw new IllegalStateException("Transaction scope belongs to another thread.");
+			throw new IllegalStateException(
+				"Transaction scope belongs to another thread."
+			);
 		}
 	}
 
 	private void checkCurrent() {
 		if (root.current != this) {
-			throw new IllegalStateException("Transaction scopes must be used and closed in reverse opening order.");
+			throw new IllegalStateException(
+				"Transaction scopes must be used and closed in reverse opening order."
+			);
 		}
 	}
 
@@ -432,14 +447,18 @@ public final class TxScope implements AutoCloseable {
 		checkOwner();
 		checkIdle();
 		if (status != Status.ACTIVE) {
-			throw new IllegalStateException("Transaction scope is no longer active.");
+			throw new IllegalStateException(
+				"Transaction scope is no longer active."
+			);
 		}
 		checkCurrent();
 	}
 
 	private void checkIdle() {
 		if (root.operationInProgress) {
-			throw new IllegalStateException("Transaction lifecycle operation is already in progress.");
+			throw new IllegalStateException(
+				"Transaction lifecycle operation is already in progress."
+			);
 		}
 	}
 

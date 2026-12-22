@@ -40,6 +40,7 @@ import java.sql.SQLException;
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @since 1.1
+ * @version 3.0
  */
 @FunctionalInterface
 public interface Transactional {
