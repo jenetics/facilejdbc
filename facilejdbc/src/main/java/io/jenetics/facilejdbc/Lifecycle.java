@@ -394,7 +394,7 @@ final class Lifecycle {
 			try {
 				return Value.of(
 					builder.apply(resources),
-					value -> resources.close()
+					_ -> resources.close()
 				);
 			} catch (Throwable error) {
 				resources.silentClose(error);
@@ -533,14 +533,15 @@ final class Lifecycle {
 	private static <E extends Exception> void raise(final Throwable error)
 		throws E
 	{
-		if (error instanceof RuntimeException re) {
-			throw re;
-		} else if (error instanceof Error err) {
-			throw err;
-		} else if (error != null) {
-			@SuppressWarnings("unchecked")
-			final var e = (E)error;
-			throw e;
+		switch (error) {
+			case null -> {}
+			case RuntimeException re -> throw re;
+			case Error err -> throw err;
+			default -> {
+				@SuppressWarnings("unchecked")
+				final var e = (E)error;
+				throw e;
+			}
 		}
 	}
 

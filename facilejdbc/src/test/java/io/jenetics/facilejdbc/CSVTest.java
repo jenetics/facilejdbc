@@ -205,7 +205,7 @@ public class CSVTest {
 			final var query = Query.of("VALUES(CAST(NULL AS BLOB(1)))");
 			final var thrown = Assert.expectThrows(SQLException.class, () -> query.as((rs, c) -> {
 				final var wrapped = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-					new Class<?>[]{ResultSet.class}, (proxy, method, args) -> {
+					new Class<?>[]{ResultSet.class}, (_, method, args) -> {
 						if (method.getName().equals("getObject")) return value;
 						try { return method.invoke(rs, args); }
 						catch (InvocationTargetException error) { throw error.getCause(); }
@@ -226,7 +226,7 @@ public class CSVTest {
 
 	private static <T> T lob(final Class<T> type, final String getter, final Object source) {
 		return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
-			(proxy, method, args) -> {
+			(_, method, _) -> {
 				if (!method.getName().equals(getter)) {
 					throw new AssertionError("Unexpected LOB call: " + method);
 				}

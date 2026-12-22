@@ -52,7 +52,7 @@ public class QueryPreparationTest {
 			: new SQLException("Preparation failed");
 		final var closeFailure = new SQLException("Close failed");
 		final List<String> calls = new ArrayList<>();
-		final var statement = proxy(PreparedStatement.class, (p, method, args) -> {
+		final var statement = proxy(PreparedStatement.class, (_, method, _) -> {
 			calls.add(method.getName());
 			if (method.getName().equals("close")) {
 				if (closeFails) {
@@ -67,7 +67,7 @@ public class QueryPreparationTest {
 			}
 			return null;
 		});
-		final var connection = proxy(Connection.class, (p, method, args) -> {
+		final var connection = proxy(Connection.class, (_, method, args) -> {
 			Assert.assertEquals(method.getName(), "prepareStatement");
 			Assert.assertEquals(args.length, preparation == Preparation.INSERT ? 2 : 1);
 			if (preparation == Preparation.INSERT) {
@@ -120,11 +120,11 @@ public class QueryPreparationTest {
 		throws SQLException
 	{
 		final List<String> calls = new ArrayList<>();
-		final var statement = proxy(PreparedStatement.class, (p, method, args) -> {
+		final var statement = proxy(PreparedStatement.class, (_, method, _) -> {
 			calls.add(method.getName());
 			return null;
 		});
-		final var connection = proxy(Connection.class, (p, method, args) -> {
+		final var connection = proxy(Connection.class, (_, method, _) -> {
 			Assert.assertEquals(method.getName(), "prepareStatement");
 			return statement;
 		});
@@ -148,7 +148,7 @@ public class QueryPreparationTest {
 		final Integer expected
 	) throws SQLException {
 		final List<Integer> timeouts = new ArrayList<>();
-		final var statement = proxy(PreparedStatement.class, (p, method, args) -> {
+		final var statement = proxy(PreparedStatement.class, (_, method, args) -> {
 			if (method.getName().equals("setQueryTimeout")) {
 				timeouts.add((Integer)args[0]);
 			} else {
@@ -156,7 +156,7 @@ public class QueryPreparationTest {
 			}
 			return null;
 		});
-		final var connection = proxy(Connection.class, (p, method, args) -> {
+		final var connection = proxy(Connection.class, (_, method, _) -> {
 			Assert.assertEquals(method.getName(), "prepareStatement");
 			return statement;
 		});

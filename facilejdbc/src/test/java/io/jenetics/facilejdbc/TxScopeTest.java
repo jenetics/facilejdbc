@@ -379,7 +379,7 @@ public class TxScopeTest {
 			final Transactional source = () -> {
 				final var delegate = db.source.connection();
 				return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),
-					new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+					new Class<?>[]{Connection.class}, (_, method, args) -> {
 						if (method.getName().equals("releaseSavepoint")) {
 							releases.incrementAndGet();
 							throw new SQLFeatureNotSupportedException("Release unsupported");

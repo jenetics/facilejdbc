@@ -77,7 +77,7 @@ public class QueryTest {
 		try (var conn = DriverManager.getConnection(
 			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""))
 		{
-			final var result = query.as((rs, connection) -> {
+			final var result = query.as((rs, _) -> {
 				Assert.assertTrue(rs.next());
 				return List.of(rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4));
 			}, conn);

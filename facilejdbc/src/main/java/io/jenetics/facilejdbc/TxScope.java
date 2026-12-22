@@ -333,7 +333,7 @@ public final class TxScope implements AutoCloseable {
 		if (root.savepointReleaseSupported) {
 			try {
 				root.connection.releaseSavepoint(savepoint);
-			} catch (SQLFeatureNotSupportedException unsupported) {
+			} catch (SQLFeatureNotSupportedException _) {
 				root.savepointReleaseSupported = false;
 			}
 		}
@@ -504,14 +504,12 @@ public final class TxScope implements AutoCloseable {
 	}
 
 	private static void raise(final Throwable failure) throws SQLException {
-		if (failure instanceof SQLException error) {
-			throw error;
-		} else if (failure instanceof RuntimeException error) {
-			throw error;
-		} else if (failure instanceof Error error) {
-			throw error;
-		} else if (failure != null) {
-			throw new SQLException(failure);
+		switch (failure) {
+			case null -> {}
+			case SQLException error -> throw error;
+			case RuntimeException error -> throw error;
+			case Error error -> throw error;
+			default -> throw new SQLException(failure);
 		}
 	}
 

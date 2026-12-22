@@ -28,7 +28,7 @@ import java.sql.SQLException;
  * type {@code T}. The intended way for creating a result-set parser is via an
  * existing {@link RowParser}.
  * {@snippet lang="java":
- * final RowParser<Person> parser = (row, conn) -> new Person(
+ * final RowParser<Person> parser = (row, _) -> new Person(
  *     row.getString("name"),
  *     row.getString("email"),
  *     row.getString("link")

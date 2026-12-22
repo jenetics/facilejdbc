@@ -49,7 +49,7 @@ final class Params implements ParamValues {
 			params.isEmpty()
 				? Map.of()
 				: params.stream().collect(
-					groupingBy(SingleParam::name, reducing(null, (a, b) -> b)))
+					groupingBy(SingleParam::name, reducing(null, (_, b) -> b)))
 		);
 	}
 

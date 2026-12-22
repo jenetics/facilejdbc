@@ -144,7 +144,7 @@ public class LifecycleTest {
 	public void failedBuildBeforeAcquisitionPreservesFailure() {
 		final var failure = new SQLException("Acquisition failed");
 		final var thrown = Assert.expectThrows(SQLException.class,
-			() -> Lifecycle.Value.<String, SQLException, IOException>build(resources -> {
+			() -> Lifecycle.Value.<String, SQLException, IOException>build(_ -> {
 				throw failure;
 			}));
 		Assert.assertSame(thrown, failure);
@@ -178,7 +178,7 @@ public class LifecycleTest {
 			throw valueFailure;
 		});
 		final var thrown = Assert.expectThrows(SQLException.class, () -> value.<Exception>trying(
-			v -> { throw failure; },
+			_ -> { throw failure; },
 			() -> { order.add("fallback first"); throw fallbackFailure; },
 			() -> order.add("fallback second")
 		));
@@ -191,7 +191,7 @@ public class LifecycleTest {
 	public void successfulInitializationDoesNotRunFailureReleases() throws IOException {
 		final List<String> order = new ArrayList<>();
 		final var value = Lifecycle.Value.<String, IOException>of("value", order::add);
-		value.trying(v -> order.add("initialized"), () -> order.add("fallback"));
+		value.trying(_ -> order.add("initialized"), () -> order.add("fallback"));
 		Assert.assertEquals(order, List.of("initialized"));
 		value.close();
 		Assert.assertEquals(order, List.of("initialized", "value"));
@@ -208,7 +208,7 @@ public class LifecycleTest {
 
 		final var calls = new AtomicInteger();
 		final Lifecycle.ExtendedCloseable<IOException> successful = calls::incrementAndGet;
-		successful.uncheckedClose(error -> { throw new AssertionError("Mapper must not run"); });
+		successful.uncheckedClose(_ -> { throw new AssertionError("Mapper must not run"); });
 		Assert.assertEquals(calls.get(), 1);
 	}
 

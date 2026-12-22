@@ -121,8 +121,8 @@ final class Sql {
 		for (var token : tokens) {
 			sql.append(string, index, token.index() - 1);
 			switch (token) {
-				case Param param -> sql.append(":").append(param.name);
-				case EscapedColon ignored -> sql.append("\\:");
+				case Param(_, var name) -> sql.append(":").append(name);
+				case EscapedColon _ -> sql.append("\\:");
 			}
 			index = token.index();
 		}
@@ -348,7 +348,7 @@ final class Sql {
 		for (var token : tokens) {
 			writeInt(token.index(), out);
 			// An empty name marks an escaped colon; parameter names are non-empty.
-			writeString(token instanceof Param param ? param.name : "", out);
+			writeString(token instanceof Param(_, var name) ? name : "", out);
 		}
 	}
 

@@ -185,7 +185,7 @@ public class RowParserTest {
 			Assert.expectThrows(SQLException.class, () ->
 				query.as(RowParser.string("missing").optional().single(), conn));
 			final var failure = new SQLException("Parsing failed");
-			final RowParser<String> broken = (row, _) -> { throw failure; };
+			final RowParser<String> broken = (_, _) -> { throw failure; };
 			Assert.assertSame(Assert.expectThrows(SQLException.class, () ->
 				query.as(broken.optional().single(), conn)), failure);
 		}
@@ -348,11 +348,11 @@ public class RowParserTest {
 	public void failedSourceSkipsAllMappingCallbacks() throws SQLException {
 		final var failure = new SQLException("Source failed");
 		final var calls = new AtomicInteger();
-		final RowParser<String> source = (row, conn) -> { throw failure; };
+		final RowParser<String> source = (_, _) -> { throw failure; };
 		final List<RowParser<?>> parsers = List.of(
 			source.map(value -> { calls.incrementAndGet(); return value; }),
-			source.map((value, conn) -> { calls.incrementAndGet(); return value; }),
-			source.flatMap(value -> { calls.incrementAndGet(); return RowParser.string(1); })
+			source.map((value, _) -> { calls.incrementAndGet(); return value; }),
+			source.flatMap(_ -> { calls.incrementAndGet(); return RowParser.string(1); })
 		);
 		try (var conn = connection()) {
 			for (var parser : parsers) {
@@ -366,7 +366,7 @@ public class RowParserTest {
 	@Test
 	public void mapperFailureIsPropagatedUnchanged() throws SQLException {
 		final var failure = new SQLException("Mapper failed");
-		final var parser = RowParser.int32("id").map(value -> { throw failure; });
+		final var parser = RowParser.int32("id").map(_ -> { throw failure; });
 		try (var conn = connection()) {
 			Assert.assertSame(Assert.expectThrows(SQLException.class,
 				() -> PERSON.as(parser.single(), conn)), failure);

@@ -205,7 +205,7 @@ public class PreparedQueryTest {
 			if (update) {
 				Assert.assertEquals(
 					query.executeUpdate(Batch.of(rows)),
-					rows.stream().mapToInt(row -> 1).toArray()
+					rows.stream().mapToInt(_ -> 1).toArray()
 				);
 			} else {
 				query.execute(Batch.of(rows));

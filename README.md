@@ -100,14 +100,16 @@ final List<Person> persons = SELECT
 The following code snippet shows the `RowParser` implementation for our `Person` DTO.
 
 ```java
-static final RowParser<Person> PARSER = (row, conn) -> new Person(
+static final RowParser<Person> PARSER = (row, _) -> new Person(
     row.getString("name"),
     row.getString("email"),
     row.getString("link")
 );
 ```
 
-Since the `RowParser` is a _functional_ interface it can be written as shown. The first function parameter represents the actual selected row and second parameter the JDBC `Connection` used for executing the query. In most cases the `conn` will not be used, but it is quite helpful for fetching dependent DTOs in a sub-query.
+The first parameter is the current row. The second is the JDBC `Connection`
+used to execute the query. Use `_` when the parser only needs the row, or name
+the connection when you need it to fetch related objects in a subquery.
 
 Whe you are useing Java `record`s as entity objects, you can create the `RowParser` with a simple factory method.
 ```java
@@ -124,7 +126,7 @@ column as an `Optional`.
 ```java
 record Event(UUID id, OffsetDateTime start, Optional<String> location) {}
 
-final RowParser<Event> parser = (row, conn) -> new Event(
+final RowParser<Event> parser = (row, _) -> new Event(
     row.getUUID(1),
     row.getOffsetDateTime("start_time"),
     row.getOptional("location", String.class)
@@ -534,7 +536,7 @@ static final Dctor<Person> PERSON_DCTOR = Dctor.of(
 The needed helper methods are responsible for selecting/inserting the `Link` object.
 
 ```java
-static final RowParser<Link> LINK_PARSER = (row, conn) -> new Link(
+static final RowParser<Link> LINK_PARSER = (row, _) -> new Link(
     row.getString("name"),
     URI.create(row.getString("url"))
 );
@@ -614,7 +616,7 @@ try (TxScope outer = db.open()) {
     try (TxScope optional = outer.openSavepoint()) {
         insertOptionalDetails(optional.connection());
         optional.commit(); // Releases the savepoint; does not commit the transaction.
-    } catch (SQLException e) {
+    } catch (SQLException _) {
         // Handle a recoverable failure in the optional work.
     }
 

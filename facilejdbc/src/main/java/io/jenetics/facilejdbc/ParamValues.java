@@ -42,7 +42,7 @@ public interface ParamValues {
 	/**
 	 * Represents an empty parameter value set.
 	 */
-	ParamValues EMPTY = (params, stmt) -> {};
+	ParamValues EMPTY = (_, _) -> {};
 
 	/**
 	 * Fills the parameters with the given statement.

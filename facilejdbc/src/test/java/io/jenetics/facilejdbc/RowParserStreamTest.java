@@ -62,7 +62,7 @@ public class RowParserStreamTest {
 	@Test
 	public void sequentialStreamRemainsLazy() throws SQLException {
 		final var parsed = new AtomicInteger();
-		final RowParser<Integer> parser = (row, conn) -> {
+		final RowParser<Integer> parser = (row, _) -> {
 			parsed.incrementAndGet();
 			return row.getInt(1);
 		};
@@ -100,7 +100,7 @@ public class RowParserStreamTest {
 
 	@Test
 	public void parallelStreamPreservesNullValues() throws SQLException {
-		final RowParser<Integer> parser = (row, conn) -> {
+		final RowParser<Integer> parser = (row, _) -> {
 			final int id = row.getInt(1);
 			return id%2 == 0 ? null : id;
 		};
@@ -114,7 +114,7 @@ public class RowParserStreamTest {
 	@Test
 	public void parallelStreamWrapsParserFailure() throws SQLException {
 		final var failure = new SQLException("Parsing failed");
-		final RowParser<Integer> parser = (row, conn) -> {
+		final RowParser<Integer> parser = (row, _) -> {
 			if (row.getInt(1) == 1) {
 				throw failure;
 			}

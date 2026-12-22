@@ -63,7 +63,7 @@ public class RowTest {
 			""").on(Param.value("date", date),
 				Param.value("time", time == null ? null : Time.valueOf(time)),
 				Param.value("stamp", stamp));
-		final RowParser<List<?>> parser = (row, conn) -> {
+		final RowParser<List<?>> parser = (row, _) -> {
 			final var values = Arrays.asList(
 				row.getLocalDate(2), row.getLocalDate("event_date"),
 				row.getLocalTime(4), row.getLocalTime("event_time"),
@@ -94,7 +94,7 @@ public class RowTest {
 			FROM (VALUES(0))
 			""").on(Param.value("local", local), Param.value("stamp", stamp),
 				Param.value("time", time), Param.value("id", id));
-		final RowParser<List<?>> parser = (row, conn) -> Arrays.asList(
+		final RowParser<List<?>> parser = (row, _) -> Arrays.asList(
 			row.getLocalDateTime(1), row.getLocalDateTime("local_stamp"),
 			row.getOffsetDateTime(2), row.getOffsetDateTime("event_stamp"),
 			row.getOffsetTime(3), row.getOffsetTime("event_time"),
@@ -111,7 +111,7 @@ public class RowTest {
 
 	@Test
 	public void optionalPreservesZeroAndFalse() throws SQLException {
-		final RowParser<List<?>> parser = (row, conn) -> List.of(
+		final RowParser<List<?>> parser = (row, _) -> List.of(
 			row.getOptional(1, Integer.class),
 			row.getOptional("flag", Boolean.class),
 			row.getOptional(3, Integer.class)
@@ -132,7 +132,7 @@ public class RowTest {
 		first.setNextWarning(second);
 		final var calls = new AtomicInteger();
 		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-			new Class<?>[]{ResultSet.class}, (proxy, method, args) -> {
+			new Class<?>[]{ResultSet.class}, (_, method, _) -> {
 				Assert.assertEquals(method.getName(), "getWarnings");
 				return calls.getAndIncrement() == 0 ? first : null;
 			});
@@ -149,7 +149,7 @@ public class RowTest {
 		final var failure = new SQLException("Result set read failed");
 		final var reads = new AtomicInteger();
 		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-			new Class<?>[]{ResultSet.class}, (proxy, method, args) -> {
+			new Class<?>[]{ResultSet.class}, (_, _, _) -> {
 				reads.incrementAndGet();
 				throw failure;
 			});

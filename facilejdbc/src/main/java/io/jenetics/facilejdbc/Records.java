@@ -118,7 +118,7 @@ public final class Records {
 			.collect(toMap(
 				Dctor.Field::name,
 				f -> f,
-				(a, b) -> {
+				(a, _) -> {
 					throw new IllegalArgumentException(
 						"Duplicate field detected: %s".formatted(a.name())
 					);
@@ -444,7 +444,7 @@ public final class Records {
 		final Class<? extends T> type,
 		final Function<? super RecordComponent, String> toColumnName
 	) {
-		return parser(type, toColumnName, component -> null);
+		return parser(type, toColumnName, _ -> null);
 	}
 
 	/**
@@ -550,7 +550,7 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parser(final Class<? extends T> type) {
-		return parser(type, Records::toSnakeCase, component -> null);
+		return parser(type, Records::toSnakeCase, _ -> null);
 	}
 
 }

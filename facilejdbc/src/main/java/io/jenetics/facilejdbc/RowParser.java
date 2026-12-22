@@ -56,7 +56,7 @@ import io.jenetics.facilejdbc.function.SqlFunction2;
  * Converts one row from the given {@link ResultSet} into a data object from
  * the given type.
  * {@snippet lang="java":
- * final RowParser<Person> parser = (row, conn) -> new Person(
+ * final RowParser<Person> parser = (row, _) -> new Person(
  *     row.getString("name"),
  *     row.getString("email"),
  *     row.getString("link")
@@ -579,7 +579,7 @@ public interface RowParser<T> {
 	 * @throws NullPointerException if the give {@code type} is {@code null}
 	 */
 	static <T> RowParser<T> scalar(final int index, final Class<? extends T> type) {
-		return (row, conn) -> row.getObject(index, type);
+		return (row, _) -> row.getObject(index, type);
 	}
 
 	/**
@@ -602,7 +602,7 @@ public interface RowParser<T> {
 	 * @throws NullPointerException if the give {@code type} is {@code null}
 	 */
 	static <T> RowParser<T> scalar(final String name, final Class<? extends T> type) {
-		return (row, conn) -> row.getObject(name, type);
+		return (row, _) -> row.getObject(name, type);
 	}
 
 	// Only the getter knows which column was read last. Preserve JDBC's
@@ -769,7 +769,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<BigDecimal> decimal(final String name) {
-		return (row, conn) -> row.getBigDecimal(name);
+		return (row, _) -> row.getBigDecimal(name);
 	}
 
 	/**
@@ -781,7 +781,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<BigDecimal> decimal(final int index) {
-		return (row, conn) -> row.getBigDecimal(index);
+		return (row, _) -> row.getBigDecimal(index);
 	}
 
 	/**
@@ -815,7 +815,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<String> string(final String name) {
-		return (row, conn) -> row.getString(name);
+		return (row, _) -> row.getString(name);
 	}
 
 	/**
@@ -825,7 +825,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<String> string(final int index) {
-		return (row, conn) -> row.getString(index);
+		return (row, _) -> row.getString(index);
 	}
 
 	/**
@@ -837,7 +837,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Timestamp> timestamp(final String name) {
-		return (row, conn) -> row.getTimestamp(name);
+		return (row, _) -> row.getTimestamp(name);
 	}
 
 	/**
@@ -849,7 +849,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Timestamp> timestamp(final int index) {
-		return (row, conn) -> row.getTimestamp(index);
+		return (row, _) -> row.getTimestamp(index);
 	}
 
 	/**
@@ -888,7 +888,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<LocalDate> date(final String name) {
-		return (row, conn) -> {
+		return (row, _) -> {
 			final var date = row.getDate(name);
 			return date != null ? date.toLocalDate() : null;
 		};
@@ -904,7 +904,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<LocalDate> date(final int index) {
-		return (row, conn) -> {
+		return (row, _) -> {
 			final var date = row.getDate(index);
 			return date != null ? date.toLocalDate() : null;
 		};
@@ -919,7 +919,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<LocalDateTime> localDateTime(final String name) {
-		return (row, conn) -> row.getLocalDateTime(name);
+		return (row, _) -> row.getLocalDateTime(name);
 	}
 
 	/**
@@ -931,7 +931,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<LocalDateTime> localDateTime(final int index) {
-		return (row, conn) -> row.getLocalDateTime(index);
+		return (row, _) -> row.getLocalDateTime(index);
 	}
 
 	/**
@@ -943,7 +943,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<OffsetDateTime> offsetDateTime(final String name) {
-		return (row, conn) -> row.getOffsetDateTime(name);
+		return (row, _) -> row.getOffsetDateTime(name);
 	}
 
 	/**
@@ -955,7 +955,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<OffsetDateTime> offsetDateTime(final int index) {
-		return (row, conn) -> row.getOffsetDateTime(index);
+		return (row, _) -> row.getOffsetDateTime(index);
 	}
 
 	/**
@@ -967,7 +967,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<OffsetTime> offsetTime(final String name) {
-		return (row, conn) -> row.getOffsetTime(name);
+		return (row, _) -> row.getOffsetTime(name);
 	}
 
 	/**
@@ -979,7 +979,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<OffsetTime> offsetTime(final int index) {
-		return (row, conn) -> row.getOffsetTime(index);
+		return (row, _) -> row.getOffsetTime(index);
 	}
 
 	/**
@@ -991,7 +991,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<UUID> uuid(final String name) {
-		return (row, conn) -> row.getUUID(name);
+		return (row, _) -> row.getUUID(name);
 	}
 
 	/**
@@ -1003,7 +1003,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<UUID> uuid(final int index) {
-		return (row, conn) -> row.getUUID(index);
+		return (row, _) -> row.getUUID(index);
 	}
 
 	/**
@@ -1017,7 +1017,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static <T> RowParser<Optional<T>> optional(final String name, final Class<T> type) {
-		return (row, conn) -> row.getOptional(name, type);
+		return (row, _) -> row.getOptional(name, type);
 	}
 
 	/**
@@ -1031,7 +1031,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static <T> RowParser<Optional<T>> optional(final int index, final Class<T> type) {
-		return (row, conn) -> row.getOptional(index, type);
+		return (row, _) -> row.getOptional(index, type);
 	}
 
 	/**
@@ -1041,7 +1041,7 @@ public interface RowParser<T> {
 	 * @since 3.0
 	 */
 	static RowParser<SQLWarning> warnings() {
-		return (row, conn) -> row.getWarnings();
+		return (row, _) -> row.getWarnings();
 	}
 
 	/**
@@ -1101,7 +1101,7 @@ public interface RowParser<T> {
 	 */
 	static <T> RowParser<T>
 	ofColumns(final Function<? super Object[], ? extends T> ctor) {
-		return (row, conn) -> {
+		return (row, _) -> {
 			final var md = row.getMetaData();
 			final var cols = new Object[md.getColumnCount()];
 			for (int i = 0; i < cols.length; ++i) {

@@ -78,8 +78,8 @@ public class ParamValuesTest {
 	public void firstFailureSkipsSubsequentBindings() {
 		final var failure = new SQLException("First binder failed");
 		final var afterCalls = new AtomicInteger();
-		final ParamValues first = (params, stmt) -> { throw failure; };
-		final ParamValues after = (params, stmt) -> afterCalls.incrementAndGet();
+		final ParamValues first = (_, _) -> { throw failure; };
+		final ParamValues after = (_, _) -> afterCalls.incrementAndGet();
 		Assert.assertSame(Assert.expectThrows(SQLException.class,
 			() -> first.andThen(after).set(List.of("id"), new MockPreparedStatement())), failure);
 		Assert.assertEquals(afterCalls.get(), 0);
@@ -90,9 +90,9 @@ public class ParamValuesTest {
 		final List<String> order = new ArrayList<>();
 		final var failure = new SQLException("Second binder failed");
 		final var statement = new MockPreparedStatement();
-		final ParamValues first = (params, stmt) -> { order.add("first"); stmt.setObject(1, 7); };
-		final ParamValues second = (params, stmt) -> { order.add("second"); throw failure; };
-		final ParamValues third = (params, stmt) -> order.add("must not run");
+		final ParamValues first = (_, stmt) -> { order.add("first"); stmt.setObject(1, 7); };
+		final ParamValues second = (_, _) -> { order.add("second"); throw failure; };
+		final ParamValues third = (_, _) -> order.add("must not run");
 		Assert.assertSame(Assert.expectThrows(SQLException.class,
 			() -> first.andThen(second).andThen(third).set(List.of("id"), statement)), failure);
 		Assert.assertEquals(order, List.of("first", "second"));
@@ -102,7 +102,7 @@ public class ParamValuesTest {
 	@Test
 	public void nullAfterIsRejectedBeforeAnyBindingRuns() {
 		final var calls = new AtomicInteger();
-		final ParamValues values = (params, stmt) -> calls.incrementAndGet();
+		final ParamValues values = (_, _) -> calls.incrementAndGet();
 		Assert.expectThrows(NullPointerException.class, () -> values.andThen(null));
 		Assert.expectThrows(NullPointerException.class, () -> ParamValues.EMPTY.andThen(null));
 		Assert.assertEquals(calls.get(), 0);

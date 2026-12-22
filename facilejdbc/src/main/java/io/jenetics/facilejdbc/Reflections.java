@@ -54,12 +54,10 @@ final class Reflections {
 		try {
 			return ctor.newInstance(args);
 		} catch (InvocationTargetException e) {
-			if (e.getCause() instanceof RuntimeException rte) {
-				throw rte;
-			} else if (e.getCause() instanceof Error error) {
-				throw error;
-			} else {
-				throw new RuntimeException(e.getCause());
+			switch (e.getCause()) {
+				case RuntimeException re -> throw re;
+				case Error error -> throw error;
+				case null, default -> throw new RuntimeException(e.getCause());
 			}
 		} catch (InstantiationException|IllegalAccessException e) {
 			throw new IllegalArgumentException(e);
@@ -74,12 +72,10 @@ final class Reflections {
 		} catch (IllegalAccessException e) {
 			throw new SQLNonTransientException(e);
 		} catch (InvocationTargetException e) {
-			if (e.getCause() instanceof RuntimeException re) {
-				throw re;
-			} else if (e.getCause() instanceof Error error) {
-				throw error;
-			} else {
-				throw new SQLNonTransientException(e.getCause());
+			switch (e.getCause()) {
+				case RuntimeException re -> throw re;
+				case Error error -> throw error;
+				case null, default -> throw new SQLNonTransientException(e.getCause());
 			}
 		}
 	}

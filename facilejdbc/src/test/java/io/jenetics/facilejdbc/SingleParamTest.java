@@ -31,7 +31,7 @@ public class SingleParamTest {
 
 	@Test
 	public void of() {
-		final ParamValue value = (index, stmt) -> {};
+		final ParamValue value = (_, _) -> {};
 		final SingleParam param = SingleParam.of("foo", value);
 
 		Assert.assertEquals(param.name(),"foo");
