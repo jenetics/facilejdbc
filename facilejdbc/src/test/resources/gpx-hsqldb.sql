@@ -11,8 +11,9 @@
 -- are metres per second. Instant values use nanosecond-precision timestamps
 -- with time zone. Durations use seconds and nanoseconds.
 --
--- Store each complete extensions document as CLOB text. The application
--- parses and validates the XML. Bind the serialized string without an XML cast.
+-- Store each complete extensions document as CLOB text. The repository binds
+-- and reads serialized XML as text, using the same statements as on PostgreSQL.
+-- The application checks that the XML is well formed when reading it.
 --
 -- Run once in a fresh HSQLDB database as a user with DBA rights.
 -- Import each complete object graph in one transaction.
@@ -35,11 +36,13 @@ CREATE DOMAIN gpx.uint AS INTEGER
 CREATE DOMAIN gpx.nanosecond AS INTEGER
     CHECK (VALUE BETWEEN 0 AND 999999999);
 
+CREATE DOMAIN gpx.extensions AS CLOB;
+
 CREATE TABLE gpx.document (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     version VARCHAR(3) NOT NULL CHECK (version IN ('1.0', '1.1')),
     creator CLOB NOT NULL,
-    extensions CLOB
+    extensions gpx.extensions
 );
 
 -- Row absence represents Optional.empty(); an empty metadata object can
@@ -51,7 +54,7 @@ CREATE TABLE gpx.metadata (
     description CLOB,
     time TIMESTAMP(9) WITH TIME ZONE,
     keywords CLOB,
-    extensions CLOB
+    extensions gpx.extensions
 );
 
 CREATE TABLE gpx.person (
@@ -94,7 +97,7 @@ CREATE TABLE gpx.route (
     source CLOB,
     number gpx.uint,
     type CLOB,
-    extensions CLOB,
+    extensions gpx.extensions,
 
     CONSTRAINT route_position_unique UNIQUE (document_id, position)
 );
@@ -110,7 +113,7 @@ CREATE TABLE gpx.track (
     source CLOB,
     number gpx.uint,
     type CLOB,
-    extensions CLOB,
+    extensions gpx.extensions,
 
     CONSTRAINT track_position_unique UNIQUE (document_id, position)
 );
@@ -120,7 +123,7 @@ CREATE TABLE gpx.track_segment (
     track_id BIGINT NOT NULL
         REFERENCES gpx.track(id) ON DELETE CASCADE,
     position gpx.uint NOT NULL,
-    extensions CLOB,
+    extensions gpx.extensions,
 
     CONSTRAINT track_segment_position_unique UNIQUE (track_id, position)
 );
@@ -156,7 +159,7 @@ CREATE TABLE gpx.way_point (
     age_of_dgps_data_nano gpx.nanosecond,
     dgps_id INTEGER CHECK (dgps_id BETWEEN 0 AND 1023),
     course gpx.degrees,
-    extensions CLOB,
+    extensions gpx.extensions,
 
     CONSTRAINT way_point_one_owner CHECK (
         (CASE WHEN document_id IS NULL THEN 0 ELSE 1 END) +

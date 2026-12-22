@@ -58,7 +58,7 @@ final class TrackAccess {
 		);
 	};
 
-	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
+	private static final Query INSERT = Query.of("""
 		INSERT INTO gpx.track(document_id, position, name, comment, description, source, number, type, extensions)
 		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, :extensions)
 		""");
@@ -68,17 +68,16 @@ final class TrackAccess {
 		""");
 
 	static void insertAll(
-		final GpxDialect dialect,
 		final long documentId,
 		final List<Track> tracks
 	) throws SQLException {
-		final var query = INSERT.query(dialect).on(value("document_id", documentId));
+		final var query = INSERT.on(value("document_id", documentId));
 		int position = 0;
 		for (var track : tracks) {
 			final long id = query.on(value("position", position++))
 				.on(track, DCTOR).executeInsert().orElseThrow();
 			LinkAccess.insert(LinkAccess.Owner.TRACK, id, track.getLinks());
-			TrackSegmentAccess.insertAll(dialect, id, track.getSegments());
+			TrackSegmentAccess.insertAll(id, track.getSegments());
 		}
 	}
 

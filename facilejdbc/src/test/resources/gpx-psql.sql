@@ -35,8 +35,8 @@
  * nanoseconds without interval calendar semantics.
  *
  * Extensions contain the complete, namespace-aware <extensions> DOM document,
- * including declarations needed by its children. The repository binds XML
- * strings with CAST(... AS xml) and reads them as strings.
+ * including declarations needed by its children. The repository binds and
+ * reads serialized XML as text, using the same statements as on HSQLDB.
  * PostgreSQL checks XML well-formedness, not GPX XSD validity. This schema
  * stores parsed JPX values; it does not archive the original XML bytes or
  * promise that converting between GPX versions preserves every XML field.
@@ -66,12 +66,12 @@ CREATE DOMAIN gpx.uint AS INTEGER
 CREATE DOMAIN gpx.nanosecond AS INTEGER
     CHECK (VALUE BETWEEN 0 AND 999999999);
 
-CREATE DOMAIN gpx.extensions AS XML
-    CHECK (VALUE IS NULL OR VALUE IS DOCUMENT);
+CREATE DOMAIN gpx.extensions AS TEXT
+    CHECK (VALUE IS NULL OR xml_is_well_formed_document(VALUE));
 
 CREATE TABLE gpx.document (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    version TEXT NOT NULL CHECK (version IN ('1.0', '1.1')),
+    version VARCHAR(3) NOT NULL CHECK (version IN ('1.0', '1.1')),
     creator TEXT NOT NULL,
     extensions gpx.extensions
 );
@@ -181,7 +181,7 @@ CREATE TABLE gpx.way_point (
     source TEXT,
     symbol TEXT,
     type TEXT,
-    fix TEXT CHECK (fix IN ('none', '2d', '3d', 'dgps', 'pps')),
+    fix VARCHAR(4) CHECK (fix IN ('none', '2d', '3d', 'dgps', 'pps')),
     sat gpx.uint,
     hdop DOUBLE PRECISION,
     vdop DOUBLE PRECISION,
@@ -193,23 +193,17 @@ CREATE TABLE gpx.way_point (
     extensions gpx.extensions,
 
     CONSTRAINT way_point_one_owner CHECK (
-        num_nonnulls(document_id, route_id, segment_id) = 1
+        (CASE WHEN document_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN route_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN segment_id IS NULL THEN 0 ELSE 1 END) = 1
     ),
     CONSTRAINT way_point_dgps_age_complete CHECK (
         (age_of_dgps_data_seconds IS NULL) = (age_of_dgps_data_nano IS NULL)
-    )
+    ),
+    CONSTRAINT way_point_document_position UNIQUE (document_id, position),
+    CONSTRAINT way_point_route_position UNIQUE (route_id, position),
+    CONSTRAINT way_point_segment_position UNIQUE (segment_id, position)
 );
-
--- Partial indexes enforce ordering per owner and support loading/deleting each
--- parent's children. Equal coordinates and repeated timestamps remain valid.
-CREATE UNIQUE INDEX way_point_document_position
-    ON gpx.way_point(document_id, position) WHERE document_id IS NOT NULL;
-
-CREATE UNIQUE INDEX way_point_route_position
-    ON gpx.way_point(route_id, position) WHERE route_id IS NOT NULL;
-
-CREATE UNIQUE INDEX way_point_segment_position
-    ON gpx.way_point(segment_id, position) WHERE segment_id IS NOT NULL;
 
 -- Person.link is optional and singular. The other four owners have ordered
 -- List<Link> collections. Link rows are values owned by their parent, not
@@ -227,24 +221,18 @@ CREATE TABLE gpx.link (
     type TEXT,
 
     CONSTRAINT link_one_owner CHECK (
-        num_nonnulls(metadata_id, person_id, route_id, track_id, way_point_id) = 1
+        (CASE WHEN metadata_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN person_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN route_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN track_id IS NULL THEN 0 ELSE 1 END) +
+        (CASE WHEN way_point_id IS NULL THEN 0 ELSE 1 END) = 1
     ),
-    CONSTRAINT person_link_position CHECK (person_id IS NULL OR position = 0)
+    CONSTRAINT person_link_position CHECK (person_id IS NULL OR position = 0),
+    CONSTRAINT link_metadata_position UNIQUE (metadata_id, position),
+    CONSTRAINT link_person_unique UNIQUE (person_id),
+    CONSTRAINT link_route_position UNIQUE (route_id, position),
+    CONSTRAINT link_track_position UNIQUE (track_id, position),
+    CONSTRAINT link_way_point_position UNIQUE (way_point_id, position)
 );
-
-CREATE UNIQUE INDEX link_metadata_position
-    ON gpx.link(metadata_id, position) WHERE metadata_id IS NOT NULL;
-
-CREATE UNIQUE INDEX link_person_unique
-    ON gpx.link(person_id) WHERE person_id IS NOT NULL;
-
-CREATE UNIQUE INDEX link_route_position
-    ON gpx.link(route_id, position) WHERE route_id IS NOT NULL;
-
-CREATE UNIQUE INDEX link_track_position
-    ON gpx.link(track_id, position) WHERE track_id IS NOT NULL;
-
-CREATE UNIQUE INDEX link_way_point_position
-    ON gpx.link(way_point_id, position) WHERE way_point_id IS NOT NULL;
 
 COMMIT;

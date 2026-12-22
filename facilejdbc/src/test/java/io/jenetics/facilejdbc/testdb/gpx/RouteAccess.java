@@ -58,7 +58,7 @@ final class RouteAccess {
 		);
 	};
 
-	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
+	private static final Query INSERT = Query.of("""
 		INSERT INTO gpx.route(document_id, position, name, comment, description, source, number, type, extensions)
 		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, :extensions)
 		""");
@@ -68,17 +68,16 @@ final class RouteAccess {
 		""");
 
 	static void insertAll(
-		final GpxDialect dialect,
 		final long documentId,
 		final List<Route> routes
 	) throws SQLException {
-		final var query = INSERT.query(dialect).on(value("document_id", documentId));
+		final var query = INSERT.on(value("document_id", documentId));
 		int position = 0;
 		for (var route : routes) {
 			final long id = query.on(value("position", position++))
 				.on(route, DCTOR).executeInsert().orElseThrow();
 			LinkAccess.insert(LinkAccess.Owner.ROUTE, id, route.getLinks());
-			WayPointAccess.insert(dialect, WayPointAccess.Owner.ROUTE, id, route.getPoints());
+			WayPointAccess.insert(WayPointAccess.Owner.ROUTE, id, route.getPoints());
 		}
 	}
 

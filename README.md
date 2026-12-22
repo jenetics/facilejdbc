@@ -602,6 +602,8 @@ stores and loads [JPX](https://github.com/jenetics/jpx) documents with a `TxScop
 per operation. Each table in the [HSQLDB schema](facilejdbc/src/test/resources/gpx-hsqldb.sql)
 and [PostgreSQL schema](facilejdbc/src/test/resources/gpx-psql.sql) has an
 `Access` class whose `Dctor` and `RowParser` map the JPX objects directly.
+Both databases use the same repository statements and store GPX extensions as
+serialized XML text.
 
 The GPX 1.0 and 1.1 round trips run against in-memory HSQLDB by default. To run
 the same tests on PostgreSQL as well, point them at a fresh test database. The

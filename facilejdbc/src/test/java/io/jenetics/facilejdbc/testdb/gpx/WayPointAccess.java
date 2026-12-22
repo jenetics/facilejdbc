@@ -115,11 +115,11 @@ final class WayPointAccess {
 		ROUTE("route_id"),
 		SEGMENT("segment_id");
 
-		private final GpxDialect.Insert insert;
+		private final Query insert;
 		private final Query select;
 
 		Owner(final String column) {
-			insert = new GpxDialect.Insert("""
+			insert = Query.of("""
 				INSERT INTO gpx.way_point(%s, %s)
 				VALUES (:owner, :position, :latitude, :longitude, :elevation, :speed, :time,
 					:magnetic_variation, :geoid_height, :name, :comment, :description, :source,
@@ -134,14 +134,13 @@ final class WayPointAccess {
 	}
 
 	static void insert(
-		final GpxDialect dialect,
 		final Owner owner,
 		final long id,
 		final List<WayPoint> points
 	)
 		throws SQLException
 	{
-		final var query = owner.insert.query(dialect).on(value("owner", id));
+		final var query = owner.insert.on(value("owner", id));
 		int position = 0;
 		for (var point : points) {
 			final long pointId = query.on(value("position", position++))

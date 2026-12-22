@@ -51,7 +51,7 @@ final class DocumentAccess {
 		);
 	};
 
-	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
+	private static final Query INSERT = Query.of("""
 		INSERT INTO gpx.document(version, creator, extensions)
 		VALUES (:version, :creator, :extensions)
 		""");
@@ -59,14 +59,14 @@ final class DocumentAccess {
 		SELECT id, version, creator, extensions FROM gpx.document WHERE id = :id
 		""");
 
-	static long insert(final GpxDialect dialect, final GPX gpx) throws SQLException {
-		final long id = INSERT.query(dialect).on(gpx, DCTOR).executeInsert().orElseThrow();
+	static long insert(final GPX gpx) throws SQLException {
+		final long id = INSERT.on(gpx, DCTOR).executeInsert().orElseThrow();
 		if (gpx.getMetadata().isPresent()) {
-			MetadataAccess.insert(dialect, id, gpx.getMetadata().orElseThrow());
+			MetadataAccess.insert(id, gpx.getMetadata().orElseThrow());
 		}
-		WayPointAccess.insert(dialect, WayPointAccess.Owner.DOCUMENT, id, gpx.getWayPoints());
-		RouteAccess.insertAll(dialect, id, gpx.getRoutes());
-		TrackAccess.insertAll(dialect, id, gpx.getTracks());
+		WayPointAccess.insert(WayPointAccess.Owner.DOCUMENT, id, gpx.getWayPoints());
+		RouteAccess.insertAll(id, gpx.getRoutes());
+		TrackAccess.insertAll(id, gpx.getTracks());
 		return id;
 	}
 

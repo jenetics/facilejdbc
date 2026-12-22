@@ -44,7 +44,7 @@ final class TrackSegmentAccess {
 		XmlExtensions.decode(row.getString("extensions"))
 	);
 
-	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
+	private static final Query INSERT = Query.of("""
 		INSERT INTO gpx.track_segment(track_id, position, extensions)
 		VALUES (:track_id, :position, :extensions)
 		""");
@@ -54,16 +54,15 @@ final class TrackSegmentAccess {
 		""");
 
 	static void insertAll(
-		final GpxDialect dialect,
 		final long trackId,
 		final List<TrackSegment> segments
 	) throws SQLException {
-		final var query = INSERT.query(dialect).on(value("track_id", trackId));
+		final var query = INSERT.on(value("track_id", trackId));
 		int position = 0;
 		for (var segment : segments) {
 			final long id = query.on(value("position", position++))
 				.on(segment, DCTOR).executeInsert().orElseThrow();
-			WayPointAccess.insert(dialect, WayPointAccess.Owner.SEGMENT, id, segment.getPoints());
+			WayPointAccess.insert(WayPointAccess.Owner.SEGMENT, id, segment.getPoints());
 		}
 	}
 

@@ -54,7 +54,7 @@ final class MetadataAccess {
 		);
 	};
 
-	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
+	private static final Query INSERT = Query.of("""
 		INSERT INTO gpx.metadata(document_id, name, description, time, keywords, extensions)
 		VALUES (:document_id, :name, :description, :time, :keywords, :extensions)
 		""");
@@ -63,8 +63,8 @@ final class MetadataAccess {
 		FROM gpx.metadata WHERE document_id = :id
 		""");
 
-	static void insert(final GpxDialect dialect, final long id, final Metadata metadata) throws SQLException {
-		INSERT.query(dialect).on(value("document_id", id)).on(metadata, DCTOR).executeUpdate();
+	static void insert(final long id, final Metadata metadata) throws SQLException {
+		INSERT.on(value("document_id", id)).on(metadata, DCTOR).executeUpdate();
 		if (metadata.getAuthor().isPresent()) {
 			PersonAccess.insert(id, metadata.getAuthor().orElseThrow());
 		}
