@@ -22,8 +22,8 @@ package io.jenetics.facilejdbc.spi;
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
-import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -148,11 +148,12 @@ public class SqlTypeMapperHolderTest {
 	public void isolatedProvidersDoNotReplaceDefaultMapperOrContextLoader() throws Exception {
 		final var loader = Thread.currentThread().getContextClassLoader();
 		final var instant = Instant.parse("2024-06-07T12:34:56Z");
-		Assert.assertEquals(SqlTypeMapper.map(instant), Timestamp.from(instant));
+		final var expected = instant.atOffset(ZoneOffset.UTC);
+		Assert.assertEquals(SqlTypeMapper.map(instant), expected);
 		holder();
 		holder(FirstMapper.class, SecondMapper.class);
 		Assert.assertSame(Thread.currentThread().getContextClassLoader(), loader);
-		Assert.assertEquals(SqlTypeMapper.map(instant), Timestamp.from(instant));
+		Assert.assertEquals(SqlTypeMapper.map(instant), expected);
 	}
 
 	@SafeVarargs

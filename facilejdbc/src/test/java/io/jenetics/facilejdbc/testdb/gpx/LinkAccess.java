@@ -37,8 +37,8 @@ final class LinkAccess {
 
 	private static final Dctor<Link> DCTOR = Dctor.of(
 		field("href", link -> link.getHref().toString()),
-		field("text", link -> link.getText().orElse(null)),
-		field("type", link -> link.getType().orElse(null))
+		field("text", Link::getText),
+		field("type", Link::getType)
 	);
 
 	private static final RowParser<Link> PARSER = (row, _) ->

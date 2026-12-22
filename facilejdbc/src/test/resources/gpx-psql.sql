@@ -26,8 +26,8 @@
  * URI and free-text values are TEXT without arbitrary length limits.
  *
  * Instant values use TIMESTAMP WITH TIME ZONE at PostgreSQL's microsecond
- * precision and within its timestamp range. With the PostgreSQL JDBC driver,
- * bind an Instant as instant.atOffset(ZoneOffset.UTC); read an OffsetDateTime
+ * precision and within its timestamp range. The example's SqlTypeMapper
+ * converts Instant to UTC OffsetDateTime for JDBC bindings. Read an OffsetDateTime
  * and call toInstant(). Values represent instants, independent of the session
  * time zone; sub-microsecond precision is rounded on storage.
  * Duration values use getSeconds()/getNano(). Nullable pairs must be entirely

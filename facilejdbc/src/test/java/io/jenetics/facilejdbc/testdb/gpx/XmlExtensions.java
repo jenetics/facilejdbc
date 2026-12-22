@@ -36,21 +36,20 @@ import org.w3c.dom.Document;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
+import io.jenetics.facilejdbc.UncheckedSQLException;
+
 final class XmlExtensions {
 	private XmlExtensions() {
 	}
 
-	static String encode(final Document document) throws SQLException {
-		if (document == null) {
-			return null;
-		}
+	static String encode(final Document document) {
 		try {
 			final var output = new StringWriter();
 			TransformerFactory.newDefaultInstance().newTransformer()
 				.transform(new DOMSource(document), new StreamResult(output));
 			return output.toString();
 		} catch (TransformerException error) {
-			throw new SQLException("Cannot serialize GPX extensions", error);
+			throw new UncheckedSQLException(new SQLException("Cannot serialize GPX extensions", error));
 		}
 	}
 

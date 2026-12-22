@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import io.jenetics.facilejdbc.Transactional;
+import io.jenetics.facilejdbc.UncheckedSQLException;
 import io.jenetics.jpx.GPX;
 
 /**
@@ -42,6 +43,8 @@ public record GpxRepository(Transactional database) {
 			final long id = tx.call(() -> DocumentAccess.insert(gpx));
 			tx.commit();
 			return id;
+		} catch (UncheckedSQLException error) {
+			throw new SQLException(error.getMessage(), error);
 		}
 	}
 

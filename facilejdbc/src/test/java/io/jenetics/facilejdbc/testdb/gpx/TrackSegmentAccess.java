@@ -37,7 +37,7 @@ final class TrackSegmentAccess {
 	}
 
 	private static final Dctor<TrackSegment> DCTOR = Dctor.of(
-		field("extensions", segment -> XmlExtensions.encode(segment.getExtensions().orElse(null)))
+		field("extensions", segment -> segment.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<TrackSegment> PARSER = (row, _) -> TrackSegment.of(

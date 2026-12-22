@@ -26,7 +26,6 @@ import static io.jenetics.facilejdbc.RowParser.int64;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 
 import io.jenetics.facilejdbc.Dctor;
@@ -50,27 +49,27 @@ final class WayPointAccess {
 	private static final Dctor<WayPoint> DCTOR = Dctor.of(
 		field("latitude", point -> point.getLatitude().doubleValue()),
 		field("longitude", point -> point.getLongitude().doubleValue()),
-		field("elevation", point -> point.getElevation().map(Length::doubleValue).orElse(null)),
-		field("speed", point -> point.getSpeed().map(Speed::doubleValue).orElse(null)),
-		field("time", point -> point.getTime().map(time -> time.atOffset(ZoneOffset.UTC)).orElse(null)),
-		field("magnetic_variation", point -> point.getMagneticVariation().map(Degrees::doubleValue).orElse(null)),
-		field("geoid_height", point -> point.getGeoidHeight().map(Length::doubleValue).orElse(null)),
-		field("name", point -> point.getName().orElse(null)),
-		field("comment", point -> point.getComment().orElse(null)),
-		field("description", point -> point.getDescription().orElse(null)),
-		field("source", point -> point.getSource().orElse(null)),
-		field("symbol", point -> point.getSymbol().orElse(null)),
-		field("type", point -> point.getType().orElse(null)),
-		field("fix", point -> point.getFix().map(Fix::getValue).orElse(null)),
-		field("sat", point -> point.getSat().map(UInt::intValue).orElse(null)),
-		field("hdop", point -> point.getHdop().orElse(null)),
-		field("vdop", point -> point.getVdop().orElse(null)),
-		field("pdop", point -> point.getPdop().orElse(null)),
-		field("age_of_dgps_data_seconds", point -> point.getAgeOfGPSData().map(Duration::getSeconds).orElse(null)),
-		field("age_of_dgps_data_nano", point -> point.getAgeOfGPSData().map(Duration::getNano).orElse(null)),
-		field("dgps_id", point -> point.getDGPSID().map(DGPSStation::intValue).orElse(null)),
-		field("course", point -> point.getCourse().map(Degrees::doubleValue).orElse(null)),
-		field("extensions", point -> XmlExtensions.encode(point.getExtensions().orElse(null)))
+		field("elevation", point -> point.getElevation().map(Length::doubleValue)),
+		field("speed", point -> point.getSpeed().map(Speed::doubleValue)),
+		field("time", WayPoint::getTime),
+		field("magnetic_variation", point -> point.getMagneticVariation().map(Degrees::doubleValue)),
+		field("geoid_height", point -> point.getGeoidHeight().map(Length::doubleValue)),
+		field("name", WayPoint::getName),
+		field("comment", WayPoint::getComment),
+		field("description", WayPoint::getDescription),
+		field("source", WayPoint::getSource),
+		field("symbol", WayPoint::getSymbol),
+		field("type", WayPoint::getType),
+		field("fix", point -> point.getFix().map(Fix::getValue)),
+		field("sat", point -> point.getSat().map(UInt::intValue)),
+		field("hdop", WayPoint::getHdop),
+		field("vdop", WayPoint::getVdop),
+		field("pdop", WayPoint::getPdop),
+		field("age_of_dgps_data_seconds", point -> point.getAgeOfGPSData().map(Duration::getSeconds)),
+		field("age_of_dgps_data_nano", point -> point.getAgeOfGPSData().map(Duration::getNano)),
+		field("dgps_id", point -> point.getDGPSID().map(DGPSStation::intValue)),
+		field("course", point -> point.getCourse().map(Degrees::doubleValue)),
+		field("extensions", point -> point.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<WayPoint> PARSER = (row, _) -> {

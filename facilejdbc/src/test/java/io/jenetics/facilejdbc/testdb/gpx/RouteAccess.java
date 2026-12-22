@@ -38,13 +38,13 @@ final class RouteAccess {
 	}
 
 	private static final Dctor<Route> DCTOR = Dctor.of(
-		field("name", route -> route.getName().orElse(null)),
-		field("comment", route -> route.getComment().orElse(null)),
-		field("description", route -> route.getDescription().orElse(null)),
-		field("source", route -> route.getSource().orElse(null)),
-		field("number", route -> route.getNumber().map(UInt::intValue).orElse(null)),
-		field("type", route -> route.getType().orElse(null)),
-		field("extensions", route -> XmlExtensions.encode(route.getExtensions().orElse(null)))
+		field("name", Route::getName),
+		field("comment", Route::getComment),
+		field("description", Route::getDescription),
+		field("source", Route::getSource),
+		field("number", route -> route.getNumber().map(UInt::intValue)),
+		field("type", Route::getType),
+		field("extensions", route -> route.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Route> PARSER = (row, _) -> {

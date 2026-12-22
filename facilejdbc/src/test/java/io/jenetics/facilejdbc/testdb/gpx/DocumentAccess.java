@@ -39,7 +39,7 @@ final class DocumentAccess {
 	private static final Dctor<GPX> DCTOR = Dctor.of(
 		field("version", GPX::getVersion),
 		field("creator", GPX::getCreator),
-		field("extensions", gpx -> XmlExtensions.encode(gpx.getExtensions().orElse(null)))
+		field("extensions", gpx -> gpx.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<GPX> PARSER = (row, _) -> {

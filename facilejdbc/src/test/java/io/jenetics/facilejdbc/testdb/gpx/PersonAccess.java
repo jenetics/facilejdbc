@@ -37,9 +37,9 @@ final class PersonAccess {
 	}
 
 	private static final Dctor<Person> DCTOR = Dctor.of(
-		field("name", person -> person.getName().orElse(null)),
-		field("email_id", person -> person.getEmail().map(Email::getID).orElse(null)),
-		field("email_domain", person -> person.getEmail().map(Email::getDomain).orElse(null))
+		field("name", Person::getName),
+		field("email_id", person -> person.getEmail().map(Email::getID)),
+		field("email_domain", person -> person.getEmail().map(Email::getDomain))
 	);
 
 	private static final RowParser<Person> PARSER = (row, _) -> {

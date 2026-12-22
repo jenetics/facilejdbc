@@ -38,13 +38,13 @@ final class TrackAccess {
 	}
 
 	private static final Dctor<Track> DCTOR = Dctor.of(
-		field("name", track -> track.getName().orElse(null)),
-		field("comment", track -> track.getComment().orElse(null)),
-		field("description", track -> track.getDescription().orElse(null)),
-		field("source", track -> track.getSource().orElse(null)),
-		field("number", track -> track.getNumber().map(UInt::intValue).orElse(null)),
-		field("type", track -> track.getType().orElse(null)),
-		field("extensions", track -> XmlExtensions.encode(track.getExtensions().orElse(null)))
+		field("name", Track::getName),
+		field("comment", Track::getComment),
+		field("description", Track::getDescription),
+		field("source", Track::getSource),
+		field("number", track -> track.getNumber().map(UInt::intValue)),
+		field("type", Track::getType),
+		field("extensions", track -> track.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Track> PARSER = (row, _) -> {

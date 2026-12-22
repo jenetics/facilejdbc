@@ -38,8 +38,8 @@ final class CopyrightAccess {
 
 	private static final Dctor<Copyright> DCTOR = Dctor.of(
 		field("author", Copyright::getAuthor),
-		field("year", copyright -> copyright.getYear().map(Year::getValue).orElse(null)),
-		field("license", copyright -> copyright.getLicense().map(URI::toString).orElse(null))
+		field("year", copyright -> copyright.getYear().map(Year::getValue)),
+		field("license", copyright -> copyright.getLicense().map(URI::toString))
 	);
 
 	private static final RowParser<Copyright> PARSER = (row, _) -> {

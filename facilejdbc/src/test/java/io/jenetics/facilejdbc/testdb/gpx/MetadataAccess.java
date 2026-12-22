@@ -24,7 +24,6 @@ import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 
 import io.jenetics.facilejdbc.Dctor;
 import io.jenetics.facilejdbc.Query;
@@ -37,11 +36,11 @@ final class MetadataAccess {
 	}
 
 	private static final Dctor<Metadata> DCTOR = Dctor.of(
-		field("name", metadata -> metadata.getName().orElse(null)),
-		field("description", metadata -> metadata.getDescription().orElse(null)),
-		field("time", metadata -> metadata.getTime().map(time -> time.atOffset(ZoneOffset.UTC)).orElse(null)),
-		field("keywords", metadata -> metadata.getKeywords().orElse(null)),
-		field("extensions", metadata -> XmlExtensions.encode(metadata.getExtensions().orElse(null)))
+		field("name", Metadata::getName),
+		field("description", Metadata::getDescription),
+		field("time", Metadata::getTime),
+		field("keywords", Metadata::getKeywords),
+		field("extensions", metadata -> metadata.getExtensions().map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Metadata> PARSER = (row, _) -> {
