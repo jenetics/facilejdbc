@@ -165,6 +165,19 @@ public final class TxScope implements AutoCloseable {
 	 * call and is restored on normal or exceptional completion. Nested calls may
 	 * bind another active scope, temporarily replacing this binding.
 	 * <p>
+	 * Use {@code call} to return a query result, such as a list of book titles.
+	 * {@snippet lang="java":
+	 * final Transactional db = dataSource::getConnection;
+	 * try (var tx = db.open()) {
+	 *     final List<String> titles = tx.call(() ->
+	 *         Query.of("SELECT title FROM book WHERE language = :lang ORDER BY title")
+	 *             .on(Param.value("lang", "english"))
+	 *             .as(RowParser.string("title").list())
+	 *     );
+	 *     titles.forEach(System.out::println);
+	 * }
+	 * }
+	 * <p>
 	 * This method only binds context. It does not commit, close or change the
 	 * rollback-only state of the scope. Consume result streams and close prepared
 	 * queries inside the bound operation. A query resolves the connection at
@@ -190,6 +203,20 @@ public final class TxScope implements AutoCloseable {
 	 * implicit connection. The operation may throw an {@link SQLException},
 	 * which is propagated unchanged. Binding and transaction semantics are the
 	 * same as {@link #call(SqlSupplier)}.
+	 * <p>
+	 * Use {@code run} when you can ignore the generated key. Commit the
+	 * insert after the operation succeeds.
+	 * {@snippet lang="java":
+	 * final Transactional db = dataSource::getConnection;
+	 * try (var tx = db.open()) {
+	 *     tx.run(() ->
+	 *         Query.of("INSERT INTO author(name) VALUES (:name)")
+	 *             .on(Param.value("name", "Ernest Hemingway"))
+	 *             .executeInsert()
+	 *     );
+	 *     tx.commit();
+	 * }
+	 * }
 	 *
 	 * @param action the operation to execute
 	 * @throws SQLException if the operation fails
