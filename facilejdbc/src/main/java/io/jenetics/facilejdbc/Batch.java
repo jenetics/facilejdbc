@@ -37,6 +37,8 @@ import java.util.function.Function;
  * final Dctor<Person> dctor = null; // @replace substring='null' replacement="..."
  * final Batch batch = Batch.of(persons, dctor);
  * }
+ * Use {@link PreparedQuery#executeBatch(Batch)} for native JDBC batching,
+ * or {@link PreparedQuery#executeUpdate(Batch)} to execute one row at a time.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 1.0

@@ -199,13 +199,18 @@ public class SqlTest {
 	}
 
 	@Test
-	public void expand() {
-		final var sql = Sql.of(":ids SELECT * FROM book WHERE id IN(:ids) or foo(:at) or id IN(:ids) ;");
-		System.out.println(sql.string());
-		System.out.println(sql.sql());
+	public void expandRepeatedParametersAcrossIndexWidths() {
+		final var sql = Sql.of(":ids, :at, :ids").expand("ids", 101);
+		final var placeholders = String.join(",", java.util.Collections.nCopies(101, "?"));
 
-		System.out.println(sql.expand("ids", 3));
-		System.out.println(sql.expand("ids", 3).sql());
+		Assert.assertEquals(sql.string(), placeholders + ", ?, " + placeholders);
+		Assert.assertEquals(sql.paramNames().size(), 203);
+		Assert.assertEquals(sql.paramNames().getFirst(), "ids[0]");
+		Assert.assertEquals(sql.paramNames().get(100), "ids[100]");
+		Assert.assertEquals(sql.paramNames().get(101), "at");
+		Assert.assertEquals(sql.paramNames().get(102), "ids[0]");
+		Assert.assertEquals(sql.paramNames().getLast(), "ids[100]");
+		Assert.assertTrue(sql.sql().contains(":ids[99],:ids[100], :at, :ids[0],:ids[1]"));
 	}
 
 }

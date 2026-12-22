@@ -111,9 +111,12 @@ The first parameter is the current row. The second is the JDBC `Connection`
 used to execute the query. Use `_` when the parser only needs the row, or name
 the connection when you need it to fetch related objects in a subquery.
 
-Whe you are useing Java `record`s as entity objects, you can create the `RowParser` with a simple factory method.
+For Java records, `RowParser.record` and `Records.parser` share a default parser
+per record class. Custom column names and field parsers apply only to the
+parser you configure.
+
 ```java
-static final RowParser<Person> PARSER = RowParser.of(Person.class);
+static final RowParser<Person> PARSER = RowParser.record(Person.class);
 ```
 
 ### Reading typed columns and warnings
@@ -329,13 +332,42 @@ if you are needed to control the parsing of the generated primary key.
 
 ### Batch insertion
 
-If you have a collection of `Person`s, you can insert it in one batch.
+For independent updates, `executeBatch` queues each row with JDBC
+`addBatch()` and submits the rows together with `executeBatch()`.
+Pass a positive chunk size to limit how many rows the driver queues at once.
 
 ```java
 final List<Person> persons = ...;
 final Batch batch = Batch.of(persons, DCTOR);
-final int[] counts = INSERT.executeUpdate(batch, conn);
+final int[] counts = INSERT.executeBatch(batch, conn);
 ```
+
+For larger imports, use a transaction to roll back earlier chunks if a later
+one fails. This example submits up to 1,000 rows at a time.
+
+```java
+try (var tx = db.open()) {
+    final int[] counts = tx.call(() -> INSERT.executeBatch(batch, 1_000));
+    tx.commit();
+}
+```
+
+The same methods are available on a reusable `PreparedQuery`. An empty batch
+returns an empty array. Counts follow input order and may contain
+`Statement.SUCCESS_NO_INFO` when the driver reports success without a count.
+The returned array holds one entry per row even when chunking. If a driver
+throws `BatchUpdateException`, its counts describe the failing chunk. Earlier
+chunks may already have executed, and the caller controls commit and rollback.
+
+A `PreparedQuery` accepts one execution at a time. Nested or overlapping
+executions and attempts to close it during execution throw `IllegalStateException`.
+Use a separate prepared query for nested work. If binding fails and the pending
+batch clears successfully, the query can be reused. If clearing fails, the
+query rejects further execution even if closing the JDBC statement also fails.
+
+`execute(batch, conn)` and `executeUpdate(batch, conn)` execute each row
+immediately. Use them when binding one row depends on a previous row's
+effects. Native batching binds a whole chunk before executing it.
 
 For simple insertions, you can also do some kind of ad-hoc batch insertions.
 
@@ -658,7 +690,7 @@ try (TxScope tx = db.open()) {
 }
 ```
 
-The connection-free overloads cover `as(parser)`, `execute()`, `executeUpdate()`, `executeInsert()`, `executeInsert(keyParser)`, `execute(batch)`, `executeUpdate(batch)` and `prepareQuery()`. The explicit Connection overloads always use their supplied connection. Without a usable binding, an implicit query fails with `IllegalStateException`; it does not acquire a connection automatically.
+The connection-free overloads cover `as(parser)`, `execute()`, `executeUpdate()`, `executeInsert()`, `executeInsert(keyParser)`, `execute(batch)`, `executeUpdate(batch)`, `executeBatch(batch)`, `executeBatch(batch, chunkSize)` and `prepareQuery()`. The explicit Connection overloads always use their supplied connection. Without a usable binding, an implicit query fails with `IllegalStateException`; it does not acquire a connection automatically.
 
 Opening a scope with `db.open()`, `outer.open()` or `outer.openSavepoint()` does not activate a binding. Bind each child explicitly. After its operation returns, the parent's binding is restored, and closing the child makes the parent usable again:
 
@@ -712,6 +744,7 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 
 #### Improvements
 
+* Add [native JDBC batch execution](#batch-insertion) with optional chunking to `Query` and `PreparedQuery`.
 * Add [typed date/time, UUID and optional getters and warning access](#reading-typed-columns-and-warnings) to `Row` and corresponding factories to `RowParser`.
 * Add [`RowParser.optional()`](#optional-column-values) for nullable column values.
 * [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.

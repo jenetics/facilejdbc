@@ -63,6 +63,20 @@ public final class Records {
 	private Records() {
 	}
 
+	private static final ClassValue<Dctor<?>> DEFAULT_DCTORS = new ClassValue<>() {
+		@Override
+		protected Dctor<?> computeValue(final Class<?> type) {
+			return dctor(type.asSubclass(Record.class), Records::toSnakeCase, List.of());
+		}
+	};
+
+	private static final ClassValue<RowParser<?>> DEFAULT_PARSERS = new ClassValue<>() {
+		@Override
+		protected RowParser<?> computeValue(final Class<?> type) {
+			return parser(type.asSubclass(Record.class), Records::toSnakeCase, _ -> null);
+		}
+	};
+
 	/* *************************************************************************
 	 * Factory methods for creating deconstructors.
 	 * ************************************************************************/
@@ -194,7 +208,8 @@ public final class Records {
 	}
 
 	/**
-	 * Create a new deconstructor for the given record type.
+	 * Return a deconstructor for the given record type. Calls without field
+	 * overrides share the default deconstructor for that record class.
 	 * {@snippet lang="java":
 	 * // Matching column names, with book columns:
 	 * // [title, author, isbn, pages, published_at]
@@ -226,7 +241,7 @@ public final class Records {
 	 *        defining additional column values, derived from the given record
 	 *        values.
 	 * @param <T> the record type
-	 * @return a new deconstructor for the given record type
+	 * @return the deconstructor for the given record type
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 * @throws IllegalArgumentException if there are duplicate fields defined
 	 */
@@ -235,6 +250,12 @@ public final class Records {
 		final Class<? extends T> type,
 		final Dctor.Field<? super T>... fields
 	) {
+		if (fields.length == 0) {
+			// The cache builds each deconstructor from its exact record class.
+			@SuppressWarnings("unchecked")
+			final var dctor = (Dctor<T>)DEFAULT_DCTORS.get(type);
+			return dctor;
+		}
 		return dctor(type, Records::toSnakeCase, List.of(fields));
 	}
 
@@ -535,9 +556,9 @@ public final class Records {
 	}
 
 	/**
-	 * Creates a {@link RowParser} for the given record {@code type}.
+	 * Return the default {@link RowParser} shared by queries for this record
+	 * class. Column labels are derived from component names using snake case.
 	 * {@snippet lang="java":
-	 * // Handling different column names and column types:
 	 * // [title, author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parser(Book.class);
 	 * }
@@ -546,11 +567,14 @@ public final class Records {
 	 *
 	 * @param type the record type
 	 * @param <T> the record type
-	 * @return a new row-parser for the given record {@code type}
+	 * @return the default parser for the given record class
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parser(final Class<? extends T> type) {
-		return parser(type, Records::toSnakeCase, _ -> null);
+		// The cache builds each parser from its exact record class.
+		@SuppressWarnings("unchecked")
+		final var parser = (RowParser<T>)DEFAULT_PARSERS.get(type);
+		return parser;
 	}
 
 }

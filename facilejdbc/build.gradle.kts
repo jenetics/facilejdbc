@@ -28,6 +28,7 @@ plugins {
 	java
 	`java-library`
 	`maven-publish`
+	alias(libs.plugins.jmh)
 }
 
 description = "FacileJDBC Library"
@@ -41,6 +42,12 @@ dependencies {
 	testImplementation(libs.jpx)
 	testImplementation(libs.testng)
 	testRuntimeOnly(libs.postgresql)
+
+	jmh(libs.hsqldb)
+}
+
+jmh {
+	includeTests.set(false)
 }
 
 val gpxIntegrationEnabled = providers.environmentVariable("GPX_TEST_JDBC_URL")

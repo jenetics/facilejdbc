@@ -28,7 +28,7 @@ import org.apache.tools.ant.filters.ReplaceTokens
 plugins {
 	base
 	alias(libs.plugins.version.catalog.update)
-	alias(libs.plugins.jmh)
+	alias(libs.plugins.jmh) apply false
 }
 
 rootProject.version = providers.gradleProperty("facilejdbc.version").get()

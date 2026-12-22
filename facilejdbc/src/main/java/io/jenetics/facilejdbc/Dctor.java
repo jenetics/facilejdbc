@@ -197,7 +197,8 @@ public interface Dctor<T> {
 	}
 
 	/**
-	 * Create a new deconstructor for the given record type.
+	 * Return a deconstructor for the given record type. Calls without field
+	 * overrides share the default deconstructor for that record class.
 	 * {@snippet lang="java":
 	 * // Matching column names, with book columns:
 	 * // [title, author, isbn, pages, published_at]
@@ -227,7 +228,7 @@ public interface Dctor<T> {
 	 *        defining additional column values, derived from the given record
 	 *        values.
 	 * @param <T> the record type
-	 * @return a new deconstructor for the given record type
+	 * @return the deconstructor for the given record type
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 * @throws IllegalArgumentException if there are duplicate fields defined
 	 */

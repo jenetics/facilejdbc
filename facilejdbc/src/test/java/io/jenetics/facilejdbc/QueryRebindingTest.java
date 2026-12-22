@@ -156,6 +156,19 @@ public class QueryRebindingTest {
 	}
 
 	@Test
+	public void chainedRebindingPreservesEarlierQueriesAndRecordOrder() throws SQLException {
+		final var original = Query.of("SELECT :ids, :name, :other")
+			.on(values("ids", 1, 2), value("ids[1]", 9), value("other", 42))
+			.on("Alice", Dctor.of(Dctor.field("name", name -> name)));
+		final var extended = original.on(value("name", "Bob"));
+		final var rebound = extended.on(values("ids", 3, 4, 5));
+
+		assertValues(rebound, List.of(3, 4, 5, "Bob", 42));
+		assertValues(extended, List.of(1, 9, "Bob", 42));
+		assertValues(original, List.of(1, 9, "Alice", 42));
+	}
+
+	@Test
 	public void rebindsAcrossRecordBindings() throws SQLException {
 		final SqlSupplier<Integer> obsolete = () -> {
 			throw new SQLException("Obsolete");

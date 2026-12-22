@@ -639,6 +639,58 @@ public final class Query implements Serializable {
 	}
 
 	/**
+	 * Execute all updates as one native JDBC batch on the given connection.
+	 *
+	 * @param batch the rows to bind
+	 * @param conn the database connection
+	 * @return the driver's update counts in input order
+	 * @throws SQLException if preparation, binding or execution fails
+	 * @see PreparedQuery#executeBatch(Batch)
+	 * @since 3.0
+	 */
+	public int[] executeBatch(final Batch batch, final Connection conn)
+		throws SQLException
+	{
+		return executeBatch(batch, Integer.MAX_VALUE, conn);
+	}
+
+	/**
+	 * Execute updates in native JDBC batches on the given connection.
+	 * The caller controls transaction completion.
+	 *
+	 * @param batch the rows to bind
+	 * @param chunkSize maximum number of rows per JDBC batch
+	 * @param conn the database connection
+	 * @return the driver's update counts in input order across all chunks
+	 * @throws IllegalArgumentException if the chunk size is less than one
+	 * @throws SQLException if preparation, binding or execution fails
+	 * @see PreparedQuery#executeBatch(Batch, int)
+	 * @since 3.0
+	 */
+	public int[] executeBatch(
+		final Batch batch,
+		final int chunkSize,
+		final Connection conn
+	) throws SQLException {
+		final var query = prepareQuery(conn);
+		final int[] counts;
+		try {
+			counts = query.executeBatch(batch, chunkSize);
+		} catch (Throwable failure) {
+			try {
+				query.close();
+			} catch (Throwable cleanup) {
+				if (cleanup != failure) {
+					failure.addSuppressed(cleanup);
+				}
+			}
+			throw failure;
+		}
+		query.close();
+		return counts;
+	}
+
+	/**
 	 * Return a prepared query from {@code this} query object. The returned
 	 * query has the given connection attached. Parameter values are bound only
 	 * when executing the prepared query. Lazy values are not evaluated during
@@ -745,6 +797,38 @@ public final class Query implements Serializable {
 	 */
 	public int[] executeUpdate(final Batch batch) throws SQLException {
 		return executeUpdate(batch, TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute one native JDBC batch using the bound connection.
+	 *
+	 * @param batch the rows to bind
+	 * @return the driver's update counts in input order
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeBatch(Batch, Connection)
+	 * @since 3.0
+	 */
+	public int[] executeBatch(final Batch batch) throws SQLException {
+		return executeBatch(batch, TxScope.currentConnection());
+	}
+
+	/**
+	 * Execute native JDBC batches using the bound connection.
+	 *
+	 * @param batch the rows to bind
+	 * @param chunkSize maximum number of rows per JDBC batch
+	 * @return the driver's update counts in input order across all chunks
+	 * @throws IllegalArgumentException if the chunk size is less than one
+	 * @throws SQLException if execution fails
+	 * @throws IllegalStateException if no usable scope is bound
+	 * @see #executeBatch(Batch, int, Connection)
+	 * @since 3.0
+	 */
+	public int[] executeBatch(final Batch batch, final int chunkSize)
+		throws SQLException
+	{
+		return executeBatch(batch, chunkSize, TxScope.currentConnection());
 	}
 
 	/**

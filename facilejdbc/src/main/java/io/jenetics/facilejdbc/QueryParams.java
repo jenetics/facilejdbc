@@ -24,13 +24,12 @@ import static java.util.Objects.requireNonNull;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Collection;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 /**
  * Immutable query bindings, retaining named parameters for SQL expansion and
@@ -47,29 +46,36 @@ final class QueryParams implements ParamValues {
 	}
 
 	QueryParams on(final Iterable<? extends Param> params) {
-		final var after = NamedParams.of(params);
-		if (after.params.isEmpty()) {
+		final var it = params.iterator();
+		if (!it.hasNext()) {
 			return this;
 		}
 
-		final List<ParamValues> bindings = new ArrayList<>();
-		for (var binding : this.bindings) {
+		// Merge adjacent named bindings once. Record binders retain their
+		// position relative to the named bindings on either side.
+		final var tail = !bindings.isEmpty() && bindings.getLast() instanceof NamedParams named
+			? named
+			: NamedParams.EMPTY;
+		final int end = bindings.size() - (tail == NamedParams.EMPTY ? 0 : 1);
+		final int size = params instanceof Collection<?> c ? c.size() : 1;
+		final var after = tail.merge(it, size);
+		if (end == 0) {
+			return new QueryParams(List.of(after));
+		}
+		final List<ParamValues> result = new ArrayList<>(end + 1);
+		for (int i = 0; i < end; ++i) {
+			final var binding = bindings.get(i);
 			if (binding instanceof NamedParams named) {
 				final var remaining = named.without(after.params.keySet());
 				if (!remaining.params.isEmpty()) {
-					bindings.add(remaining);
+					result.add(remaining);
 				}
 			} else {
-				bindings.add(binding);
+				result.add(binding);
 			}
 		}
-
-		if (!bindings.isEmpty() && bindings.getLast() instanceof NamedParams named) {
-			bindings.set(bindings.size() - 1, named.merge(after));
-		} else {
-			bindings.add(after);
-		}
-		return new QueryParams(bindings);
+		result.add(after);
+		return new QueryParams(result);
 	}
 
 	@Override
@@ -82,7 +88,7 @@ final class QueryParams implements ParamValues {
 	Sql expand(final Sql template) {
 		Sql sql = template;
 		for (var binding : bindings) {
-			if (binding instanceof NamedParams named) {
+			if (binding instanceof NamedParams named && named.multi) {
 				for (var param : named.params.values()) {
 					if (param instanceof MultiParam multi) {
 						sql = sql.expand(multi.name(), multi.values().size());
@@ -103,52 +109,79 @@ final class QueryParams implements ParamValues {
 	}
 
 	private static final class NamedParams implements ParamValues {
+		private static final NamedParams EMPTY = new NamedParams(Map.of());
+
 		private final Map<String, Param> params;
 		private final Params values;
+		private final boolean indexed;
+		private final boolean multi;
 
+		// Take ownership of a fresh map. Published bindings are never mutated.
 		private NamedParams(final Map<String, Param> params) {
-			this.params = Collections.unmodifiableMap(new LinkedHashMap<>(params));
-			values = new Params(params.values().stream()
-				.flatMap(NamedParams::toParams).toList());
+			this.params = params;
+			boolean hasIndexed = false;
+			boolean hasMulti = false;
+			final var singles = new ArrayList<SingleParam>(params.size());
+			for (var param : params.values()) {
+				hasIndexed |= param.name().indexOf('[') >= 0;
+				switch (param) {
+					case SingleParam single -> singles.add(single);
+					case MultiParam group -> {
+						hasMulti = true;
+						int index = 0;
+						for (var value : group.values()) {
+							singles.add(SingleParam.of(Sql.name(group.name(), index++), value));
+						}
+					}
+				}
+			}
+			indexed = hasIndexed;
+			multi = hasMulti;
+			values = new Params(singles);
 		}
 
-		static NamedParams of(final Iterable<? extends Param> params) {
-			final Map<String, Param> named = new LinkedHashMap<>();
-			for (var param : params) {
-				final Param copy = switch (param) {
+		NamedParams merge(final Iterator<? extends Param> it, final int size) {
+			final var merged = LinkedHashMap.<String, Param>newLinkedHashMap(
+				size + params.size()
+			);
+			merged.putAll(params);
+			boolean hasIndexed = indexed;
+			while (it.hasNext()) {
+				final Param copy = switch (it.next()) {
 					case SingleParam single -> SingleParam.of(single.name(), single.value());
 					case MultiParam multi -> MultiParam.of(multi.name(), multi.values());
 				};
-				named.keySet().removeIf(name -> replaces(copy.name(), name));
-				named.put(copy.name(), copy);
+				final String name = copy.name();
+				if (hasIndexed) {
+					final String prefix = name + "[";
+					merged.keySet().removeIf(key -> key.startsWith(prefix));
+				}
+				merged.putLast(name, copy);
+				hasIndexed |= name.indexOf('[') >= 0;
 			}
-			return new NamedParams(named);
-		}
-
-		NamedParams without(final Set<String> names) {
-			final Map<String, Param> remaining = new LinkedHashMap<>(params);
-			remaining.keySet().removeIf(name -> names.stream()
-				.anyMatch(replacement -> replaces(replacement, name)));
-			return new NamedParams(remaining);
-		}
-
-		NamedParams merge(final NamedParams after) {
-			final Map<String, Param> merged = new LinkedHashMap<>(params);
-			merged.putAll(after.params);
 			return new NamedParams(merged);
 		}
 
-		private static boolean replaces(final String replacement, final String name) {
-			return name.equals(replacement) || name.startsWith(replacement + "[");
+		NamedParams without(final Set<String> names) {
+			Map<String, Param> remaining = null;
+			for (var name : params.keySet()) {
+				if (replaced(name, names)) {
+					if (remaining == null) {
+						remaining = new LinkedHashMap<>(params);
+					}
+					remaining.remove(name);
+				}
+			}
+			return remaining == null ? this : new NamedParams(remaining);
 		}
 
-		private static Stream<SingleParam> toParams(final Param param) {
-			return switch (param) {
-				case SingleParam single -> Stream.of(single);
-				case MultiParam multi -> IntStream.range(0, multi.values().size())
-					.mapToObj(i -> SingleParam.of(
-						Sql.name(multi.name(), i), multi.values().get(i)));
-			};
+		private static boolean replaced(final String name, final Set<String> names) {
+			for (int i = name.indexOf('['); i >= 0; i = name.indexOf('[', i + 1)) {
+				if (names.contains(name.substring(0, i))) {
+					return true;
+				}
+			}
+			return names.contains(name);
 		}
 
 		@Override

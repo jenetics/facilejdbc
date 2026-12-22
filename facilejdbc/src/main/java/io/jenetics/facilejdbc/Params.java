@@ -20,8 +20,6 @@
 package io.jenetics.facilejdbc;
 
 import static java.util.Objects.requireNonNull;
-import static java.util.stream.Collectors.groupingBy;
-import static java.util.stream.Collectors.reducing;
 
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -45,12 +43,20 @@ final class Params implements ParamValues {
 	}
 
 	Params(final List<? extends SingleParam> params) {
-		this(
-			params.isEmpty()
-				? Map.of()
-				: params.stream().collect(
-					groupingBy(SingleParam::name, reducing(null, (_, b) -> b)))
-		);
+		this.params = switch (params.size()) {
+			case 0 -> Map.of();
+			case 1 -> {
+				final var param = params.getFirst();
+				yield Map.of(param.name(), param);
+			}
+			default -> {
+				final var map = HashMap.<String, SingleParam>newHashMap(params.size());
+				for (var param : params) {
+					map.put(requireNonNull(param.name()), param);
+				}
+				yield map;
+			}
+		};
 	}
 
 	@Override

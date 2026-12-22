@@ -31,6 +31,22 @@ import org.testng.annotations.Test;
 public class ParamsTest {
 
 	@Test
+	public void lastBindingWinsAtEveryMatchingPosition() throws SQLException {
+		final var params = new Params(List.of(
+			Param.lazyValue("name", () -> {
+				throw new AssertionError("Superseded parameter evaluated");
+			}),
+			Param.value("id", 7),
+			Param.value("name", "last")
+		));
+		final var stmt = new MockPreparedStatement();
+		params.set(List.of("name", "id", "name"), stmt);
+		Assert.assertEquals(stmt.get(1), "last");
+		Assert.assertEquals(stmt.get(2), 7);
+		Assert.assertEquals(stmt.get(3), "last");
+	}
+
+	@Test
 	public void set() throws SQLException {
 		final var stmt = new MockPreparedStatement();
 

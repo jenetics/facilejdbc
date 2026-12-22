@@ -96,6 +96,8 @@ public class QueryContextTest {
 			{(SqlRunnable)() -> INSERT.executeInsert(RowParser.int64(1))},
 			{(SqlRunnable)() -> INSERT.execute(Batch.of(List.of(value("label", "missing"))))},
 			{(SqlRunnable)() -> INSERT.executeUpdate(Batch.of(List.of(value("label", "missing"))))},
+			{(SqlRunnable)() -> INSERT.executeBatch(Batch.of(List.of()))},
+			{(SqlRunnable)() -> INSERT.executeBatch(Batch.of(List.of()), 10)},
 			{(SqlRunnable)() -> INSERT.prepareQuery()}
 		};
 	}

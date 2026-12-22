@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
@@ -316,6 +317,30 @@ public class RowParserTest {
 			final var immutable = LABELS.as(parser.unmodifiableSet(), conn);
 			Assert.assertEquals(immutable, Set.of("a", "b"));
 			Assert.expectThrows(UnsupportedOperationException.class, () -> immutable.add("c"));
+		}
+	}
+
+	@Test
+	public void defaultRecordParserIsSharedAcrossQueriesAndIsolatedFromOverrides()
+		throws SQLException
+	{
+		final var parser = RowParser.record(Person.class);
+		final var renamed = Records.parserWithColumnNames(
+			Person.class, Map.of("name", "alias")
+		);
+		final var custom = Records.parserWithFields(
+			Person.class, Map.of("name", RowParser.string("alias").map(name -> name + "!"))
+		);
+		final var query = Query.of("""
+			SELECT 'eight' AS name, 'other' AS alias, 8 AS id FROM (VALUES(0))
+			""");
+
+		try (var conn = connection()) {
+			Assert.assertEquals(PERSON.as(parser.single(), conn), new Person(7, "seven"));
+			Assert.assertEquals(query.as(renamed.single(), conn), new Person(8, "other"));
+			Assert.assertEquals(query.as(custom.single(), conn), new Person(8, "other!"));
+			Assert.assertSame(Records.parser(Person.class), parser);
+			Assert.assertEquals(query.as(parser.single(), conn), new Person(8, "eight"));
 		}
 	}
 

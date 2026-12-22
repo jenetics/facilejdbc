@@ -24,7 +24,10 @@ import static java.util.Objects.requireNonNull;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+
+import io.jenetics.facilejdbc.Lifecycle.ExtendedCloseable;
 
 /**
  * A prepared query has a {@link PreparedStatement} attached and lets you do
@@ -35,6 +38,11 @@ import java.util.stream.IntStream;
  * reapplied. The current row's parameters override these query parameters.
  * Parameters omitted by both the query and the current row remain unset and
  * are handled by the JDBC driver. Values from previous rows are never reused.
+ * <p>
+ * Only one execution may be active at a time. Overlapping executions and
+ * attempts to close the query during execution throw {@link IllegalStateException}.
+ * Closing the query or failing to clear a JDBC batch permanently disables
+ * execution. Use a separate prepared query for nested operations.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 2.1
@@ -42,6 +50,9 @@ import java.util.stream.IntStream;
  */
 public final class PreparedQuery implements AutoCloseable {
 
+	private enum Status { READY, EXECUTING, INVALID, CLOSED }
+
+	private final AtomicReference<Status> status = new AtomicReference<>(Status.READY);
 	private final PreparedStatement statement;
 	private final List<String> paramNames;
 	private final ParamValues values;
@@ -54,6 +65,14 @@ public final class PreparedQuery implements AutoCloseable {
 		this.statement = requireNonNull(statement);
 		this.paramNames = requireNonNull(paramNames);
 		this.values = requireNonNull(values);
+	}
+
+	private ExtendedCloseable<RuntimeException> begin() {
+		final var previous = status.compareAndExchange(Status.READY, Status.EXECUTING);
+		if (previous != Status.READY) {
+			throw new IllegalStateException("Cannot execute prepared query in state " + previous);
+		}
+		return () -> status.compareAndSet(Status.EXECUTING, Status.READY);
 	}
 
 	private void set(final ParamValues row) throws SQLException {
@@ -77,15 +96,19 @@ public final class PreparedQuery implements AutoCloseable {
 	public void execute(final Batch batch)
 		throws SQLException
 	{
-		for (var row : batch) {
-			set(row.apply(statement.getConnection()));
-			statement.execute();
+		try (var _ = begin()) {
+			for (var row : batch) {
+				set(row.apply(statement.getConnection()));
+				statement.execute();
+			}
 		}
 	}
 
 	public void execute(final SingleParam... row) throws SQLException {
-		set(new Params(List.of(row)));
-		statement.execute();
+		try (var _ = begin()) {
+			set(new Params(List.of(row)));
+			statement.execute();
+		}
 	}
 
 	/**
@@ -104,30 +127,151 @@ public final class PreparedQuery implements AutoCloseable {
 	public int[] executeUpdate(final Batch batch)
 		throws SQLException
 	{
-		final IntStream.Builder counts = IntStream.builder();
-		for (var row : batch) {
-			set(row.apply(statement.getConnection()));
-			final int count = statement.executeUpdate();
-			counts.add(count);
+		try (var _ = begin()) {
+			final IntStream.Builder counts = IntStream.builder();
+			for (var row : batch) {
+				set(row.apply(statement.getConnection()));
+				counts.add(statement.executeUpdate());
+			}
+
+			return counts.build().toArray();
 		}
+	}
+
+	/**
+	 * Queue all rows with {@link PreparedStatement#addBatch()} and execute
+	 * them in one JDBC batch. An empty batch returns an empty array.
+	 *
+	 * @param batch the rows to bind
+	 * @return update counts in input order, possibly including
+	 *         {@link java.sql.Statement#SUCCESS_NO_INFO}
+	 * @throws SQLException if binding or execution fails
+	 * @see #executeBatch(Batch, int)
+	 * @since 3.0
+	 */
+	public int[] executeBatch(final Batch batch) throws SQLException {
+		return executeBatch(batch, Integer.MAX_VALUE);
+	}
+
+	/**
+	 * Execute updates in JDBC batches of at most {@code chunkSize} rows.
+	 * Each row uses the same parameter clearing, defaults and overrides as
+	 * {@link #executeUpdate(Batch)}. Rows in a chunk are bound before the
+	 * driver executes them. Use a transaction to roll back earlier chunks
+	 * if a later one fails.
+	 * <p>
+	 * On failure, processing stops and the pending batch is cleared. If the
+	 * driver cannot clear the batch, the query is invalidated and statement
+	 * closure is attempted. Distinct cleanup failures are suppressed on the
+	 * original exception.
+	 * A driver's {@link java.sql.BatchUpdateException} reports counts for
+	 * the failing chunk only.
+	 *
+	 * @param batch the rows to bind
+	 * @param chunkSize maximum number of rows per JDBC batch
+	 * @return the driver's update counts in input order across all chunks
+	 * @throws IllegalArgumentException if the chunk size is less than one
+	 * @throws SQLException if binding, execution or cleanup fails
+	 * @see PreparedStatement#executeBatch()
+	 * @since 3.0
+	 */
+	public int[] executeBatch(final Batch batch, final int chunkSize)
+		throws SQLException
+	{
+		try (var _ = begin()) {
+			return executeChunks(batch, chunkSize);
+		}
+	}
+
+	private int[] executeChunks(final Batch batch, final int chunkSize)
+		throws SQLException
+	{
+		if (chunkSize < 1) {
+			throw new IllegalArgumentException("Invalid batch chunk size: " + chunkSize);
+		}
+
+		final var rows = batch.iterator();
+		if (!rows.hasNext()) {
+			return new int[0];
+		}
+
+		final var conn = statement.getConnection();
+		IntStream.Builder counts = null;
+		do {
+			final int[] chunk;
+			try {
+				int size = 0;
+				do {
+					set(rows.next().apply(conn));
+					statement.addBatch();
+				} while (++size < chunkSize && rows.hasNext());
+				chunk = statement.executeBatch();
+			} catch (Throwable failure) {
+				clearBatch(failure);
+				throw failure;
+			}
+			clearBatch(null);
+
+			if (counts == null) {
+				if (!rows.hasNext()) {
+					return chunk;
+				}
+				counts = IntStream.builder();
+			}
+			for (int count : chunk) {
+				counts.add(count);
+			}
+		} while (rows.hasNext());
 
 		return counts.build().toArray();
 	}
 
+	private void clearBatch(final Throwable primary) throws SQLException {
+		try {
+			statement.clearBatch();
+		} catch (Throwable cleanup) {
+			status.set(Status.INVALID);
+			final var failure = primary != null ? primary : cleanup;
+			if (failure != cleanup) {
+				failure.addSuppressed(cleanup);
+			}
+			try {
+				statement.close();
+			} catch (Throwable close) {
+				if (close != failure && close != cleanup) {
+					failure.addSuppressed(close);
+				}
+			}
+			if (primary == null) {
+				throw cleanup;
+			}
+		}
+	}
+
 	public int executeUpdate(final SingleParam... row) throws SQLException {
-		set(new Params(List.of(row)));
-		return statement.executeUpdate();
+		try (var _ = begin()) {
+			set(new Params(List.of(row)));
+			return statement.executeUpdate();
+		}
 	}
 
 	/**
 	 * Releases this {@code Statement} object's database and JDBC resources
-	 * immediately.
+	 * immediately. Repeated calls have no effect.
 	 *
+	 * @throws IllegalStateException if execution is in progress
 	 * @throws SQLException if a database access error occurs
 	 */
 	@Override
 	public void close() throws SQLException {
-		statement.close();
+		final var previous = status.getAndUpdate(state ->
+			state == Status.EXECUTING ? state : Status.CLOSED
+		);
+		switch (previous) {
+			case READY -> statement.close();
+			case EXECUTING -> throw new IllegalStateException("Prepared query is executing.");
+			case INVALID, CLOSED -> {} // Statement closure already attempted.
+		}
 	}
 
 }

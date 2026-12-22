@@ -1113,7 +1113,7 @@ public interface RowParser<T> {
 	}
 
 	/**
-	 * Returns a parser for the given record {@code type}.
+	 * Return the default parser shared by queries for the given record class.
 	 * {@snippet lang="java":
 	 * final Book book = Query.of("SELECT * FROM book WHERE id = :id")
 	 *     .on(value("id", 23))
@@ -1125,7 +1125,8 @@ public interface RowParser<T> {
 	 * @param type the record type
 	 * @return the record type parser
 	 * @param <T> the record type
-	 * @throws NullPointerException if the give {@code type} is {@code null}
+	 * @throws NullPointerException if the given {@code type} is {@code null}
+	 * @see Records#parser(Class)
 	 */
 	static <T extends Record> RowParser<T> record(final Class<? extends T> type) {
 		return Records.parser(type);

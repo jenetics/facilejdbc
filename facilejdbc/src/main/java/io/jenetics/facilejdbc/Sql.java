@@ -35,8 +35,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Internal representation of an SQL query string. This parses the structure of
@@ -156,28 +154,23 @@ final class Sql {
 			return this;
 		}
 
-		final var expansion = Stream.generate(() -> "?")
-			.limit(parts)
-			.collect(Collectors.joining(","));
-
-		final List<Token> expanded = new ArrayList<>();
-		final var sql = new StringBuilder(string);
+		final List<Token> expanded = new ArrayList<>(tokens.size() + parts - 1);
+		final var sql = new StringBuilder(string.length() + 2*(parts - 1));
+		int start = 0;
 		int offset = 0;
 
 		for (var token : tokens) {
 			if (token instanceof Param param && param.name.equals(name)) {
-				sql.insert(param.index + offset, expansion);
-				sql.delete(param.index + offset - 1, param.index + offset);
+				// Copy through the original '?' and append the remaining slots.
+				sql.append(string, start, param.index);
+				start = param.index;
+				final int first = sql.length();
+				sql.repeat(",?", parts - 1);
+				offset = sql.length() - start;
 
-				for (int i =  0; i < parts; ++i) {
-					final var prm = new Param(
-						param.index + offset,
-						name(name, i)
-					);
-					expanded.add(prm);
-					offset += 2;
+				for (int i = 0; i < parts; ++i) {
+					expanded.add(new Param(first + 2*i, name(name, i)));
 				}
-				offset -= 2;
 			} else {
 				expanded.add(switch (token) {
 					case Param param -> new Param(param.index + offset, param.name);
@@ -186,11 +179,12 @@ final class Sql {
 			}
 		}
 
+		sql.append(string, start, string.length());
 		return new Sql(sql.toString(), expanded);
 	}
 
 	static String name(final String name, final int index) {
-		return format("%s[%d]", name, index);
+		return name + "[" + index + "]";
 	}
 
 	@Override
