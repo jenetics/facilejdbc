@@ -24,12 +24,17 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLWarning;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -75,7 +80,71 @@ public class RowTest {
 	@DataProvider
 	public Object[][] nullableValues() { return new Object[][] {{false}, {true}}; }
 
-	@Test(dataProvider = "temporalAccessors")
+	@Test(dataProvider = "nullableValues")
+	public void typedColumnsByIndexAndLabel(final boolean nulls) throws SQLException {
+		final var local = nulls ? null : LocalDateTime.parse("2024-06-07T12:34:56.123456");
+		final var stamp = nulls ? null : OffsetDateTime.parse("2024-06-07T12:34:56.654321+05:30");
+		final var time = nulls ? null : OffsetTime.parse("03:04:05.123456-03:30");
+		final var id = nulls ? null : UUID.randomUUID();
+		final var query = Query.of("""
+			SELECT CAST(:local AS TIMESTAMP(6)) AS local_stamp,
+			       CAST(:stamp AS TIMESTAMP(6) WITH TIME ZONE) AS event_stamp,
+			       CAST(:time AS TIME(6) WITH TIME ZONE) AS event_time,
+			       CAST(:id AS UUID) AS event_id
+			FROM (VALUES(0))
+			""").on(Param.value("local", local), Param.value("stamp", stamp),
+				Param.value("time", time), Param.value("id", id));
+		final RowParser<List<?>> parser = (row, conn) -> Arrays.asList(
+			row.getLocalDateTime(1), row.getLocalDateTime("local_stamp"),
+			row.getOffsetDateTime(2), row.getOffsetDateTime("event_stamp"),
+			row.getOffsetTime(3), row.getOffsetTime("event_time"),
+			row.getUUID(4), row.getUUID("event_id"),
+			row.getOptional(4, UUID.class), row.getOptional("local_stamp", LocalDateTime.class)
+		);
+		try (var conn = connection()) {
+			Assert.assertEquals(query.as(parser.single(), conn), Arrays.asList(
+				local, local, stamp, stamp, time, time, id, id,
+				Optional.ofNullable(id), Optional.ofNullable(local)
+			));
+		}
+	}
+
+	@Test
+	public void optionalPreservesZeroAndFalse() throws SQLException {
+		final RowParser<List<?>> parser = (row, conn) -> List.of(
+			row.getOptional(1, Integer.class),
+			row.getOptional("flag", Boolean.class),
+			row.getOptional(3, Integer.class)
+		);
+		try (var conn = connection()) {
+			final var query = Query.of("""
+				SELECT 0, FALSE AS flag, CAST(NULL AS INTEGER) FROM (VALUES(0))
+				""");
+			Assert.assertEquals(query.as(parser.single(), conn),
+				List.of(Optional.of(0), Optional.of(false), Optional.empty()));
+		}
+	}
+
+	@Test
+	public void warningsFollowTheCurrentRow() throws SQLException {
+		final var first = new SQLWarning("First warning");
+		final var second = new SQLWarning("Second warning");
+		first.setNextWarning(second);
+		final var calls = new AtomicInteger();
+		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
+			new Class<?>[]{ResultSet.class}, (proxy, method, args) -> {
+				Assert.assertEquals(method.getName(), "getWarnings");
+				return calls.getAndIncrement() == 0 ? first : null;
+			});
+		final var row = ResultSetRow.of(rs);
+		final var parser = RowParser.warnings();
+		final var warnings = parser.parse(row, null);
+		Assert.assertSame(warnings, first);
+		Assert.assertSame(warnings.getNextWarning(), second);
+		Assert.assertNull(parser.parse(row, null));
+	}
+
+	@Test(dataProvider = "accessors")
 	public void getterFailureIsPropagatedBeforeConversion(final SqlFunction<Row, ?> accessor) {
 		final var failure = new SQLException("Result set read failed");
 		final var reads = new AtomicInteger();
@@ -91,11 +160,17 @@ public class RowTest {
 	}
 
 	@DataProvider
-	public Object[][] temporalAccessors() {
+	public Object[][] accessors() {
 		return new Object[][] {
 			{(SqlFunction<Row, ?>)row -> row.getLocalDate(2)},
 			{(SqlFunction<Row, ?>)row -> row.getLocalTime("event_time")},
-			{(SqlFunction<Row, ?>)row -> row.getInstant(6)}
+			{(SqlFunction<Row, ?>)row -> row.getInstant(6)},
+			{(SqlFunction<Row, ?>)row -> row.getLocalDateTime(1)},
+			{(SqlFunction<Row, ?>)row -> row.getOffsetDateTime("event_stamp")},
+			{(SqlFunction<Row, ?>)row -> row.getOffsetTime(3)},
+			{(SqlFunction<Row, ?>)row -> row.getUUID("event_id")},
+			{(SqlFunction<Row, ?>)row -> row.getOptional(4, UUID.class)},
+			{(SqlFunction<Row, ?>)Row::getWarnings}
 		};
 	}
 

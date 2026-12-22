@@ -35,11 +35,17 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.RowId;
 import java.sql.SQLException;
+import java.sql.SQLWarning;
 import java.sql.SQLXML;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
 import java.util.Calendar;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
@@ -57,6 +63,11 @@ final class ResultSetRow implements Row {
 	@Override
 	public boolean wasNull() throws SQLException {
 		return rs.wasNull();
+	}
+
+	@Override
+	public SQLWarning getWarnings() throws SQLException {
+		return rs.getWarnings();
 	}
 
 	@Override
@@ -441,6 +452,70 @@ final class ResultSetRow implements Row {
 		throws SQLException
 	{
 		return rs.getObject(columnLabel, type);
+	}
+
+	@Override
+	public LocalDateTime getLocalDateTime(final int columnIndex)
+		throws SQLException
+	{
+		return rs.getObject(columnIndex, LocalDateTime.class);
+	}
+
+	@Override
+	public LocalDateTime getLocalDateTime(final String columnLabel)
+		throws SQLException
+	{
+		return rs.getObject(columnLabel, LocalDateTime.class);
+	}
+
+	@Override
+	public OffsetDateTime getOffsetDateTime(final int columnIndex)
+		throws SQLException
+	{
+		return rs.getObject(columnIndex, OffsetDateTime.class);
+	}
+
+	@Override
+	public OffsetDateTime getOffsetDateTime(final String columnLabel)
+		throws SQLException
+	{
+		return rs.getObject(columnLabel, OffsetDateTime.class);
+	}
+
+	@Override
+	public OffsetTime getOffsetTime(final int columnIndex) throws SQLException {
+		return rs.getObject(columnIndex, OffsetTime.class);
+	}
+
+	@Override
+	public OffsetTime getOffsetTime(final String columnLabel)
+		throws SQLException
+	{
+		return rs.getObject(columnLabel, OffsetTime.class);
+	}
+
+	@Override
+	public UUID getUUID(final int columnIndex) throws SQLException {
+		return rs.getObject(columnIndex, UUID.class);
+	}
+
+	@Override
+	public UUID getUUID(final String columnLabel) throws SQLException {
+		return rs.getObject(columnLabel, UUID.class);
+	}
+
+	@Override
+	public <T> Optional<T> getOptional(final int columnIndex, final Class<T> type)
+		throws SQLException
+	{
+		return Optional.ofNullable(rs.getObject(columnIndex, type));
+	}
+
+	@Override
+	public <T> Optional<T> getOptional(final String columnLabel, final Class<T> type)
+		throws SQLException
+	{
+		return Optional.ofNullable(rs.getObject(columnLabel, type));
 	}
 
 	@Override

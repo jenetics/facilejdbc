@@ -114,6 +114,43 @@ Whe you are useing Java `record`s as entity objects, you can create the `RowPars
 static final RowParser<Person> PARSER = RowParser.of(Person.class);
 ```
 
+### Reading typed columns and warnings
+
+Inside a `RowParser`, use `getLocalDateTime`, `getOffsetDateTime`, `getOffsetTime`
+and `getUUID` with a column label or a one-based index. These getters return
+`null` for SQL `NULL`. Use `getOptional` with a Java class to represent a nullable
+column as an `Optional`.
+
+```java
+record Event(UUID id, OffsetDateTime start, Optional<String> location) {}
+
+final RowParser<Event> parser = (row, conn) -> new Event(
+    row.getUUID(1),
+    row.getOffsetDateTime("start_time"),
+    row.getOptional("location", String.class)
+);
+```
+
+These methods use the JDBC driver's typed `ResultSet.getObject` conversions.
+Support depends on the driver and SQL type. Conversion errors propagate as
+`SQLException`. For nullable numbers and booleans, use wrapper classes such as
+`Integer.class` and `Boolean.class` to preserve zero and `false`.
+
+The corresponding `RowParser` factories accept a column label or a one-based
+index. Use `localDateTime`, `offsetDateTime`, `offsetTime`, `uuid` or
+`optional` to parse a column directly.
+
+```java
+final RowParser<UUID> id = RowParser.uuid(1);
+final RowParser<OffsetDateTime> start = RowParser.offsetDateTime("start_time");
+final RowParser<Optional<String>> location = RowParser.optional("location", String.class);
+```
+
+`RowParser.warnings()` reads the result-set warning chain for the current row.
+Like `row.getWarnings()`, it returns the first `SQLWarning`, or
+`null` when there are no warnings. Follow `getNextWarning()` to read the chain
+before the cursor advances.
+
 ### Optional column values
 
 Use `RowParser.optional()` for a nullable column. Each row contributes one
@@ -673,6 +710,7 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 
 #### Improvements
 
+* Add [typed date/time, UUID and optional getters and warning access](#reading-typed-columns-and-warnings) to `Row` and corresponding factories to `RowParser`.
 * Add [`RowParser.optional()`](#optional-column-values) for nullable column values.
 * [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
 * [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.

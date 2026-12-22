@@ -27,9 +27,13 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLWarning;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -38,6 +42,7 @@ import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Spliterator;
+import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -903,6 +908,140 @@ public interface RowParser<T> {
 			final var date = row.getDate(index);
 			return date != null ? date.toLocalDate() : null;
 		};
+	}
+
+	/**
+	 * Read a column as {@link LocalDateTime} using
+	 * {@link Row#getLocalDateTime(String)}.
+	 *
+	 * @param name the column label
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<LocalDateTime> localDateTime(final String name) {
+		return (row, conn) -> row.getLocalDateTime(name);
+	}
+
+	/**
+	 * Read a column as {@link LocalDateTime} using
+	 * {@link Row#getLocalDateTime(int)}.
+	 *
+	 * @param index the one-based column index
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<LocalDateTime> localDateTime(final int index) {
+		return (row, conn) -> row.getLocalDateTime(index);
+	}
+
+	/**
+	 * Read a column as {@link OffsetDateTime} using
+	 * {@link Row#getOffsetDateTime(String)}.
+	 *
+	 * @param name the column label
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<OffsetDateTime> offsetDateTime(final String name) {
+		return (row, conn) -> row.getOffsetDateTime(name);
+	}
+
+	/**
+	 * Read a column as {@link OffsetDateTime} using
+	 * {@link Row#getOffsetDateTime(int)}.
+	 *
+	 * @param index the one-based column index
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<OffsetDateTime> offsetDateTime(final int index) {
+		return (row, conn) -> row.getOffsetDateTime(index);
+	}
+
+	/**
+	 * Read a column as {@link OffsetTime} using
+	 * {@link Row#getOffsetTime(String)}.
+	 *
+	 * @param name the column label
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<OffsetTime> offsetTime(final String name) {
+		return (row, conn) -> row.getOffsetTime(name);
+	}
+
+	/**
+	 * Read a column as {@link OffsetTime} using
+	 * {@link Row#getOffsetTime(int)}.
+	 *
+	 * @param index the one-based column index
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<OffsetTime> offsetTime(final int index) {
+		return (row, conn) -> row.getOffsetTime(index);
+	}
+
+	/**
+	 * Read a column as {@link UUID} using
+	 * {@link Row#getUUID(String)}.
+	 *
+	 * @param name the column label
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<UUID> uuid(final String name) {
+		return (row, conn) -> row.getUUID(name);
+	}
+
+	/**
+	 * Read a column as {@link UUID} using
+	 * {@link Row#getUUID(int)}.
+	 *
+	 * @param index the one-based column index
+	 * @return a parser that returns {@code null} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static RowParser<UUID> uuid(final int index) {
+		return (row, conn) -> row.getUUID(index);
+	}
+
+	/**
+	 * Read a nullable column as the requested Java type using
+	 * {@link Row#getOptional(String, Class)}.
+	 *
+	 * @param name the column label
+	 * @param type the requested Java type
+	 * @param <T> the value type
+	 * @return a parser that returns {@link Optional#empty()} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static <T> RowParser<Optional<T>> optional(final String name, final Class<T> type) {
+		return (row, conn) -> row.getOptional(name, type);
+	}
+
+	/**
+	 * Read a nullable column as the requested Java type using
+	 * {@link Row#getOptional(int, Class)}.
+	 *
+	 * @param index the one-based column index
+	 * @param type the requested Java type
+	 * @param <T> the value type
+	 * @return a parser that returns {@link Optional#empty()} for SQL {@code NULL}
+	 * @since 3.0
+	 */
+	static <T> RowParser<Optional<T>> optional(final int index, final Class<T> type) {
+		return (row, conn) -> row.getOptional(index, type);
+	}
+
+	/**
+	 * Read the warning chain for the current row via {@link Row#getWarnings()}.
+	 *
+	 * @return a parser for the first warning, or {@code null} if there are none
+	 * @since 3.0
+	 */
+	static RowParser<SQLWarning> warnings() {
+		return (row, conn) -> row.getWarnings();
 	}
 
 	/**

@@ -25,6 +25,9 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -109,6 +112,42 @@ public class RowParserTest {
 		}
 	}
 
+	@Test(dataProvider = "typedParsers")
+	public void typedColumnsPreserveValuesAndNulls(
+		final RowParser<?> named,
+		final RowParser<?> indexed,
+		final Object expected
+	) throws SQLException {
+		final var query = Query.of("""
+			SELECT local_stamp, event_stamp, event_time, event_id FROM (VALUES
+				(1, TIMESTAMP '2024-06-07 12:34:56.123456',
+				    TIMESTAMP '2024-06-07 12:34:56.654321+05:30',
+				    TIME '03:04:05.123456-03:30',
+				    CAST('01234567-89ab-cdef-0123-456789abcdef' AS UUID)),
+				(2, NULL, NULL, NULL, NULL)
+			) AS t(ord, local_stamp, event_stamp, event_time, event_id) ORDER BY ord
+			""");
+		try (var conn = connection()) {
+			final var values = Arrays.asList(expected, null);
+			Assert.assertEquals(query.as(named.list(), conn), values);
+			Assert.assertEquals(query.as(indexed.list(), conn), values);
+		}
+	}
+
+	@DataProvider
+	public Object[][] typedParsers() {
+		return new Object[][] {
+			{RowParser.localDateTime("local_stamp"), RowParser.localDateTime(1),
+				LocalDateTime.parse("2024-06-07T12:34:56.123456")},
+			{RowParser.offsetDateTime("event_stamp"), RowParser.offsetDateTime(2),
+				OffsetDateTime.parse("2024-06-07T12:34:56.654321+05:30")},
+			{RowParser.offsetTime("event_time"), RowParser.offsetTime(3),
+				OffsetTime.parse("03:04:05.123456-03:30")},
+			{RowParser.uuid("event_id"), RowParser.uuid(4),
+				UUID.fromString("01234567-89ab-cdef-0123-456789abcdef")}
+		};
+	}
+
 	@Test
 	public void optionalPreservesZeroFalseAndRowCount() throws SQLException {
 		final var query = Query.of("""
@@ -122,6 +161,12 @@ public class RowParserTest {
 				List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
 			Assert.assertEquals(query.as(flags.optional().list(), conn),
 				List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
+			Assert.assertEquals(query.as(RowParser.optional("n", Integer.class).list(), conn),
+				List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
+			Assert.assertEquals(query.as(RowParser.optional(2, Boolean.class).list(), conn),
+				List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
+			Assert.expectThrows(SQLException.class, () ->
+				query.as(RowParser.optional("missing", String.class).first(), conn));
 			Assert.assertEquals(query.as(numbers.list(), conn), List.of(0, 0, 7));
 			Assert.assertEquals(query.as(flags.list(), conn), List.of(false, false, true));
 			Assert.assertEquals(query.as(numbers.optional().firstOpt(), conn),
