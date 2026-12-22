@@ -10,18 +10,18 @@ _Making the JDBC usage simpler and less verbose._
 
 ## Overview
 
-JDBC is the basic API for accessing relational databases. Being basic makes it quite tedious to use directly. This leads to higher level abstractions like [JPA](https://docs.oracle.com/javaee/7/tutorial/partpersist.htm). Using a full-grown _Object Relational Mapper_ on the other side might be to heavy weight for many uses cases. _FacileJDBC_ tries to fill the gap by making the low-level JDBC access less verbose and tedious. SQL is still used as a query language.
+JDBC is the basic API for accessing relational databases. Being basic makes it quite tedious to use directly. This leads to higher level abstractions like [JPA](https://docs.oracle.com/javaee/7/tutorial/partpersist.htm). Using a full-grown _Object Relational Mapper_ on the other side might be too heavyweight for many use cases. _FacileJDBC_ tries to fill the gap by making the low-level JDBC access less verbose and tedious. SQL is still used as a query language.
 
 > The API of this library has been heavily influenced by the Scala [Anorm](https://playframework.github.io/anorm/) library.
 
 #### _FacileJDBC_ gives you
 
 > * A lightweight wrapper around the JDBC API.
-> * The possibility to fill query parameters by _name_ instead of its position: Available via the `Param` interface.
+> * The possibility to fill query parameters by _name_ instead of their position: Available via the `Param` interface.
 > * Functions for creating (parsing) _entity_ objects from query `ResultSet`s: Available via the `RowParser` interface
 > * Functions for splitting (deconstructing) _entity_ objects to DB columns: Available via the `Dctor` interface.
-> * A `Query` object to putting all things together.
-> * Lightweight transaction handling support.
+> * A `Query` object for putting all things together.
+> * Lightweight transaction handling support: Available via the `Transactional` interface.
 
 #### _FacileJDBC_ is not
 
@@ -32,15 +32,15 @@ JDBC is the basic API for accessing relational databases. Being basic makes it q
 
 #### _FacileJDBC_ has no
 
-> * DB-vendor specific code, uses 100% pure JDBC.
+> * DB-vendor specific code, it uses 100% pure JDBC.
 > * Query generation capabilities. The user is responsible for creating the proper SQL string.
 > * Generated classes or dynamically generated proxies.
-> * No connection pooling.
+> * Connection pooling.
 
 
 **Other Java DB libraries**
 * [jOOQ](https://www.jooq.org/): Excellent library for accessing databases in a type safe way. Because of the different scope, it is more than a thin wrapper around the JDBC API. 
-* [Jdbi](http://jdbi.org/): Similar scope, but with a different approach. 
+* [Jdbi](https://jdbi.org/): Similar scope, but with a different approach. 
 
 ## Examples
 
@@ -509,7 +509,7 @@ try (var in = Files.newInputStream(Path.of("./book.pdf"))) {
         .on(
             Param.value("name", "For Whom the Bell Tolls"),
             // Call a "special" statement set-method, when setting the parameter.
-            Param.of("pdf", (index, stmt) -> stmt.setBinaryStream(index, in)))
+            SingleParam.of("pdf", (index, stmt) -> stmt.setBinaryStream(index, in)))
         .executeInsert(conn)
         .orElseThrow();
 
@@ -630,7 +630,7 @@ static Link selectLink(final Long linkId, final Connection conn)
 static Long insertLink(final Link link, final Connection conn)
     throws SQLException
 {
-    return Query.of("INSERT INTO link(name, url) VALUES(:name, :url")
+    return Query.of("INSERT INTO link(name, url) VALUES(:name, :url)")
         .on(link, LINK_DCTOR)
         .executeInsert(conn)
         .orElseThrow();

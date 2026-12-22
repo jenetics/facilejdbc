@@ -159,8 +159,8 @@ fun setupJava(project: Project) {
 			"https://docs.oracle.com/en/java/javase/25/docs/api/",
 			"${project.rootDir}/buildSrc/resources/javadoc/java.se"
 		)
-		doclet.windowTitle = "Jenetics ${project.version}"
-		doclet.docTitle = "<h1>Jenetics ${project.version}</h1>"
+		doclet.windowTitle = "FacileJDBC ${project.version}"
+		doclet.docTitle = "<h1>FacileJDBC ${project.version}</h1>"
 		doclet.bottom = "&copy; ${Env.COPYRIGHT_YEAR} Franz Wilhelmst&ouml;tter  &nbsp;<i>(${Env.BUILD_DATE})</i>"
 
 		doclet.addStringOption("docfilessubdirs")
