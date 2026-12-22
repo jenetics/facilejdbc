@@ -57,21 +57,25 @@ import io.jenetics.facilejdbc.Lifecycle.Value;
  * <p>
  * <b>Select query</b>
  * {@snippet lang="java":
- * private static final Query SELECT = Query.of("""
- *     SELECT * FROM person
- *     WHERE forename like :forename
- *     ORDER BY surname;
- *     """
- * );
+ * private static final Query
+ *     SELECT =
+ *     Query.of("""
+ *         SELECT * FROM person
+ *         WHERE forename like :forename
+ *         ORDER BY surname;
+ *         """
+ *     );
  * }
  * <p>
  * <b>Insert query</b>
  * {@snippet lang="java":
- * private static final Query INSERT = Query.of("""
- *     INSERT INTO person(forename, surname, birthday, email)
- *     VALUES(:forename, :surname, :birthday, :email);
- *     """
- * );
+ * private static final Query
+ *     INSERT =
+ *     Query.of("""
+ *         INSERT INTO person(forename, surname, birthday, email)
+ *         VALUES(:forename, :surname, :birthday, :email);
+ *         """
+ *     );
  * }
  * <p>
  * <b>Implicit connections</b>
