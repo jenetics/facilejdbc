@@ -38,5 +38,19 @@ dependencies {
 	testImplementation(libs.assertj.core)
 	testImplementation(libs.hsqldb)
 	testImplementation(libs.javafaker)
+	testImplementation(libs.jpx)
 	testImplementation(libs.testng)
+	testRuntimeOnly(libs.postgresql)
+}
+
+val gpxIntegrationEnabled = providers.environmentVariable("GPX_TEST_JDBC_URL")
+	.map { it.isNotBlank() }
+	.orElse(false)
+
+tasks.named<Test>("test") {
+	inputs.property("gpxIntegrationEnabled", gpxIntegrationEnabled)
+	outputs.doNotCacheIf("GPX integration tests use an external PostgreSQL database") {
+		gpxIntegrationEnabled.get()
+	}
+	outputs.upToDateWhen { !gpxIntegrationEnabled.get() }
 }

@@ -1,0 +1,203 @@
+/*
+ * Facile JDBC Library (@__identifier__@).
+ * Copyright (c) @__year__@ Franz Wilhelmstötter
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * Author:
+ *    Franz Wilhelmstötter (franz.wilhelmstoetter@gmail.com)
+ */
+package io.jenetics.facilejdbc.testdb.gpx;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
+import static org.assertj.core.api.Assertions.assertThat;
+import static io.jenetics.facilejdbc.Param.value;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.UUID;
+
+import org.testng.Assert;
+import org.testng.SkipException;
+import org.testng.annotations.BeforeClass;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+
+import io.jenetics.facilejdbc.Query;
+import io.jenetics.facilejdbc.RowParser;
+import io.jenetics.facilejdbc.Transactional;
+import io.jenetics.jpx.GPX;
+import io.jenetics.jpx.Link;
+import io.jenetics.jpx.Route;
+
+public class GpxRepositoryTest {
+
+	private Transactional database;
+	private GpxRepository repository;
+
+	@BeforeClass
+	public void setup() throws IOException, SQLException {
+		final String url = System.getenv("GPX_TEST_JDBC_URL");
+		if (url == null || url.isBlank()) {
+			throw new SkipException("Set GPX_TEST_JDBC_URL to an empty PostgreSQL test database.");
+		}
+		database = () -> DriverManager.getConnection(url);
+		repository = new GpxRepository(database);
+
+		// The schema script owns its DDL transaction.
+		try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-psql.sql"));
+			var connection = database.connection();
+			var statement = connection.createStatement())
+		{
+			statement.execute(new String(sql.readAllBytes(), UTF_8));
+		}
+	}
+
+	@Test(dataProvider = "documents")
+	public void roundTrip(final GPX.Version version, final String xml) throws Exception {
+		final GPX expected = GPX.Reader.of(version, GPX.Reader.Mode.STRICT)
+			.read(new ByteArrayInputStream(xml.getBytes(UTF_8)));
+
+		final long id = repository.insert(expected);
+		final GPX actual = repository.findById(id).orElseThrow();
+
+		assertThat(actual.getVersion()).isEqualTo(version.getValue());
+		assertThat(actual).isEqualTo(expected);
+		assertThat(actual.getWayPoints().getFirst().getTime()).contains(
+			version == GPX.Version.V10
+				? Instant.parse("2025-01-02T03:04:06Z")
+				: Instant.parse("2025-01-02T03:04:06.123456Z")
+		);
+		if (version == GPX.Version.V10) {
+			final var point = actual.getTracks().getFirst().getSegments().getFirst()
+				.getPoints().getFirst();
+			assertThat(point.getCourse().orElseThrow().doubleValue()).isEqualTo(123.5);
+			assertThat(point.getSpeed().orElseThrow().doubleValue()).isEqualTo(3.75);
+		}
+		// JPX equality omits extensions. The XML comparison includes every
+		// extension that the selected version's writer emits.
+		assertThat(GPX.Writer.DEFAULT.toString(actual))
+			.isEqualTo(GPX.Writer.DEFAULT.toString(expected));
+	}
+
+	@DataProvider
+	public Object[][] documents() {
+		return new Object[][] {
+			{GPX.Version.V10, """
+				<gpx version="1.0" creator="GPX 1.0 test"
+				     xmlns="http://www.topografix.com/GPX/1/0">
+				  <name>Old tour</name><desc>Version 1.0 metadata</desc>
+				  <author>Ada</author><email>ada@example.org</email>
+				  <url>https://example.org/ada</url><urlname>Author homepage</urlname>
+				  <time>2025-01-02T03:04:05.123456Z</time><keywords>tour</keywords>
+				  <bounds minlat="47" minlon="15" maxlat="49" maxlon="17"/>
+				  <wpt lat="48" lon="16">
+				    <ele>200.25</ele><time>2025-01-02T03:04:06Z</time>
+				    <name>Start</name><url>https://example.org/start</url><urlname>Start page</urlname>
+				  </wpt>
+				  <rte><name>Old route</name><url>https://example.org/route</url><number>2</number>
+				    <rtept lat="48.2" lon="16.2"/><rtept lat="48.1" lon="16.1"/>
+				  </rte>
+				  <trk><name>Old track</name><url>https://example.org/track</url>
+				    <trkseg>
+				      <trkpt lat="48.25" lon="16.25">
+				        <ele>230</ele><course>123.5</course><speed>3.75</speed>
+				        <time>2025-01-02T03:05:06.654321Z</time>
+				      </trkpt>
+				    </trkseg>
+				  </trk>
+				</gpx>
+				"""},
+			{GPX.Version.V11, """
+				<gpx version="1.1" creator="GPX 1.1 test"
+				     xmlns="http://www.topografix.com/GPX/1/1" xmlns:ex="urn:example:gpx">
+				  <metadata>
+				    <name>New tour</name><desc>Version 1.1 metadata</desc>
+				    <author>
+				      <name>Ada</name><email id="ada" domain="example.org"/>
+				      <link href="https://example.org/ada"><text>Ada</text></link>
+				    </author>
+				    <copyright author="Ada"><year>2025</year><license>https://example.org/license</license></copyright>
+				    <link href="https://example.org/z"><text>First</text><type>text/html</type></link>
+				    <link href="https://example.org/a"><text>Second</text></link>
+				    <time>2025-01-02T03:04:05.001002Z</time><keywords>tour, gps</keywords>
+				    <bounds minlat="47" minlon="15" maxlat="49" maxlon="17"/>
+				    <extensions><ex:note>metadata</ex:note></extensions>
+				  </metadata>
+				  <wpt lat="48" lon="16">
+				    <ele>230.75</ele><time>2025-01-02T05:04:06.123456+02:00</time>
+				    <magvar>2.5</magvar><geoidheight>32</geoidheight>
+				    <name>Start</name><cmt>Beginning</cmt><desc>Starting point</desc><src>GPS</src>
+				    <link href="https://example.org/point"/>
+				    <link href="https://example.org/point"/>
+				    <sym>Flag</sym><type>Rest area</type><fix>3d</fix><sat>8</sat>
+				    <hdop>1.25</hdop><vdop>2.5</vdop><pdop>3.75</pdop>
+				    <ageofdgpsdata>2</ageofdgpsdata><dgpsid>100</dgpsid>
+				    <extensions><ex:note>point</ex:note></extensions>
+				  </wpt>
+				  <wpt lat="48" lon="16"><name>Second point</name></wpt>
+				  <rte><name>Route B</name><cmt>Planned</cmt><desc>Via the lake</desc><src>Map</src>
+				    <link href="https://example.org/route"/><number>17</number><type>Walk</type>
+				    <extensions><ex:note>route</ex:note></extensions>
+				    <rtept lat="48.2" lon="16.2"/><rtept lat="48.1" lon="16.1"/>
+				  </rte>
+				  <rte><name>Route A</name></rte>
+				  <trk><name>Track B</name><cmt>Recorded</cmt><desc>Actual walk</desc><src>GPS</src>
+				    <link href="https://example.org/track"/><number>42</number><type>Walk</type>
+				    <extensions><ex:note>track</ex:note></extensions>
+				    <trkseg>
+				      <trkpt lat="48.3" lon="16.3"/><trkpt lat="48.3" lon="16.3"/>
+				      <extensions><ex:note>segment</ex:note></extensions>
+				    </trkseg>
+				    <trkseg/>
+				    <trkseg><trkpt lat="48.1" lon="16.1"/></trkseg>
+				  </trk>
+				  <trk><name>Track A</name></trk>
+				  <extensions><ex:note>document</ex:note></extensions>
+				</gpx>
+				"""}
+		};
+	}
+
+	@Test
+	public void missingDocumentAndEmptyCollections() throws SQLException {
+		assertThat(repository.findById(-1)).isEmpty();
+		final GPX empty = GPX.builder(GPX.Version.V11, "Empty document").build();
+		assertThat(repository.findById(repository.insert(empty))).contains(empty);
+	}
+
+	@Test
+	public void rollsBackWhenAChildInsertFails() throws SQLException {
+		final String creator = UUID.randomUUID().toString();
+		final GPX gpx = GPX.builder(GPX.Version.V11, creator)
+			.addRoute(Route.builder()
+				.addLink(Link.of("https://example.org/route", "invalid\0text", null))
+				.build())
+			.build();
+
+		// PostgreSQL text rejects NUL after the document and route rows were inserted.
+		final var error = Assert.expectThrows(SQLException.class, () -> repository.insert(gpx));
+		assertThat(error.getSQLState()).isEqualTo("22021");
+		try (var tx = database.open()) {
+			final long documents = tx.call(() -> Query.of("""
+				SELECT count(*) FROM gpx.document WHERE creator = :creator
+				""").on(value("creator", creator)).as(RowParser.int64(1).single()));
+			assertThat(documents).isZero();
+		}
+	}
+
+}

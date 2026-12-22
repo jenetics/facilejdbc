@@ -30,6 +30,7 @@ mvel = "2.6.0.Final"
 nashorn = "15.7"
 openapi-generator = "7.28.0"
 opencsv = "5.12.0"
+postgresql = "42.7.12"
 prngine = "2.0.0"
 reactor-core = "3.9.1"
 rxjava = "2.2.21"
@@ -74,6 +75,7 @@ jpx = { module = "io.jenetics:jpx", version.ref = "jpx" }
 mvel = { module = "org.mvel:mvel2", version.ref = "mvel" }
 nashorn-core = { module = "org.openjdk.nashorn:nashorn-core", version.ref = "nashorn" }
 opencsv = { module = "com.opencsv:opencsv", version.ref = "opencsv" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 prngine = { module = "io.jenetics:prngine", version.ref = "prngine" }
 reactor-core = { module = "io.projectreactor:reactor-core", version.ref = "reactor-core" }
 rxjava = { module = "io.reactivex.rxjava2:rxjava", version.ref = "rxjava" }
