@@ -45,8 +45,11 @@ final class XmlExtensions {
 	static String encode(final Document document) {
 		try {
 			final var output = new StringWriter();
-			TransformerFactory.newDefaultInstance().newTransformer()
+			TransformerFactory
+				.newDefaultInstance()
+				.newTransformer()
 				.transform(new DOMSource(document), new StreamResult(output));
+
 			return output.toString();
 		} catch (TransformerException error) {
 			throw new UncheckedSQLException(new SQLException("Cannot serialize GPX extensions", error));
@@ -61,6 +64,7 @@ final class XmlExtensions {
 			final var factory = DocumentBuilderFactory.newDefaultNSInstance();
 			factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
 			factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+
 			return factory.newDocumentBuilder()
 				.parse(new InputSource(new StringReader(xml)));
 		} catch (ParserConfigurationException | SAXException | IOException error) {

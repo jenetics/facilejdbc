@@ -36,46 +36,88 @@ final class RouteAccess {
 	private RouteAccess() {
 	}
 
-	private static final Dctor<Route> DCTOR = Dctor.of(
-		field("name", Route::getName),
-		field("comment", Route::getComment),
-		field("description", Route::getDescription),
-		field("source", Route::getSource),
-		field("number", route -> route.getNumber().map(UInt::intValue)),
-		field("type", Route::getType),
-		field("extensions", Route::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
-	);
-
-	private static final RowParser<Route> PARSER = (row, _) -> {
-		final long id = row.getLong("id");
-		final var number = row.getObject("number", Integer.class);
-		return Route.of(
-			row.getString("name"), row.getString("comment"), row.getString("description"),
-			row.getString("source"), LinkAccess.select(LinkAccess.Owner.ROUTE, id),
-			number == null ? null : UInt.of(number), row.getString("type"),
-			XmlExtensions.decode(row.getString("extensions")),
-			WayPointAccess.select(WayPointAccess.Owner.ROUTE, id)
+	private static final Dctor<Route>
+		DCTOR =
+		Dctor.of(
+			field("name", Route::getName),
+			field("comment", Route::getComment),
+			field("description", Route::getDescription),
+			field("source", Route::getSource),
+			field("number", r -> r.getNumber().map(UInt::intValue)),
+			field("type", Route::getType),
+			field("extensions", Route::getExtensions, e -> e.map(XmlExtensions::encode))
 		);
-	};
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.route(document_id, position, name, comment, description, source, number, type, extensions)
-		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, :extensions)
-		""");
-	private static final Query SELECT = Query.of("""
-		SELECT id, name, comment, description, source, number, type, extensions
-		FROM gpx.route WHERE document_id = :id ORDER BY position
-		""");
+	private static final RowParser<Route>
+		PARSER =
+		(row, _) -> {
+			final long id = row.getLong("id");
+			final var number = row.getObject("number", Integer.class);
 
-	static void insertAll(
-		final long documentId,
-		final List<Route> routes
-	) throws SQLException {
+			return Route.of(
+				row.getString("name"),
+				row.getString("comment"),
+				row.getString("description"),
+				row.getString("source"),
+				LinkAccess.select(LinkAccess.Owner.ROUTE, id),
+				number == null ? null : UInt.of(number),
+				row.getString("type"),
+				XmlExtensions.decode(row.getString("extensions")),
+				WayPointAccess.select(WayPointAccess.Owner.ROUTE, id)
+			);
+		};
+
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.route(
+			    document_id,
+				position,
+				name,
+				comment,
+				description,
+				source,
+				number,
+				type,
+				extensions
+			)
+			VALUES (
+			    :document_id,
+			    :position,
+			    :name,
+			    :comment,
+			    :description,
+			    :source,
+			    :number,
+			    :type,
+			    :extensions
+			)
+			"""
+		);
+
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT id, name, comment, description, source, number, type, extensions
+			FROM gpx.route
+			WHERE document_id = :id
+			ORDER BY position
+			"""
+		);
+
+	static void insertAll(final long documentId, final List<Route> routes)
+		throws SQLException
+	{
 		final var query = INSERT.on(value("document_id", documentId));
+
 		int position = 0;
 		for (var route : routes) {
-			final long id = query.on(value("position", position++))
-				.on(route, DCTOR).executeInsert().orElseThrow();
+			final long id = query
+				.on(value("position", position++))
+				.on(route, DCTOR)
+				.executeInsert()
+				.orElseThrow();
+
 			LinkAccess.insert(LinkAccess.Owner.ROUTE, id, route.getLinks());
 			WayPointAccess.insert(WayPointAccess.Owner.ROUTE, id, route.getPoints());
 		}

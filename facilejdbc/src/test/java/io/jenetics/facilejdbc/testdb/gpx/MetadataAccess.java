@@ -35,36 +35,58 @@ final class MetadataAccess {
 	private MetadataAccess() {
 	}
 
-	private static final Dctor<Metadata> DCTOR = Dctor.of(
-		field("name", Metadata::getName),
-		field("description", Metadata::getDescription),
-		field("time", Metadata::getTime),
-		field("keywords", Metadata::getKeywords),
-		field("extensions", Metadata::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
-	);
-
-	private static final RowParser<Metadata> PARSER = (row, _) -> {
-		final long id = row.getLong("document_id");
-		final var time = row.getObject("time", OffsetDateTime.class);
-		return Metadata.of(
-			row.getString("name"), row.getString("description"), PersonAccess.select(id),
-			CopyrightAccess.select(id), LinkAccess.select(LinkAccess.Owner.METADATA, id),
-			time == null ? null : time.toInstant(), row.getString("keywords"),
-			BoundsAccess.select(id), XmlExtensions.decode(row.getString("extensions"))
+	private static final Dctor<Metadata>
+		DCTOR =
+		Dctor.of(
+			field("name", Metadata::getName),
+			field("description", Metadata::getDescription),
+			field("time", Metadata::getTime),
+			field("keywords", Metadata::getKeywords),
+			field("extensions", Metadata::getExtensions, e -> e.map(XmlExtensions::encode))
 		);
-	};
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.metadata(document_id, name, description, time, keywords, extensions)
-		VALUES (:document_id, :name, :description, :time, :keywords, :extensions)
-		""");
-	private static final Query SELECT = Query.of("""
-		SELECT document_id, name, description, time, keywords, extensions
-		FROM gpx.metadata WHERE document_id = :id
-		""");
+	private static final RowParser<Metadata>
+		PARSER =
+		(row, _) -> {
+			final long id = row.getLong("document_id");
+			final var time = row.getObject("time", OffsetDateTime.class);
+
+			return Metadata.of(
+				row.getString("name"),
+				row.getString("description"),
+				PersonAccess.select(id),
+				CopyrightAccess.select(id),
+				LinkAccess.select(LinkAccess.Owner.METADATA, id),
+				time == null ? null : time.toInstant(),
+				row.getString("keywords"),
+				BoundsAccess.select(id),
+				XmlExtensions.decode(row.getString("extensions"))
+			);
+		};
+
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.metadata(document_id, name, description, time, keywords, extensions)
+			VALUES (:document_id, :name, :description, :time, :keywords, :extensions)
+			"""
+		);
+
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT document_id, name, description, time, keywords, extensions
+			FROM gpx.metadata
+			WHERE document_id = :id
+			"""
+		);
 
 	static void insert(final long id, final Metadata metadata) throws SQLException {
-		INSERT.on(value("document_id", id)).on(metadata, DCTOR).executeUpdate();
+		INSERT
+			.on(value("document_id", id))
+			.on(metadata, DCTOR)
+			.executeUpdate();
+
 		if (metadata.getAuthor().isPresent()) {
 			PersonAccess.insert(id, metadata.getAuthor().orElseThrow());
 		}
@@ -78,7 +100,9 @@ final class MetadataAccess {
 	}
 
 	static Metadata select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.singleNull());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.singleNull());
 	}
 
 }

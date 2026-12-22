@@ -39,6 +39,7 @@ public record GpxRepository(Transactional database) {
 
 	public long insert(final GPX gpx) throws SQLException {
 		Objects.requireNonNull(gpx);
+
 		try (var tx = database.open()) {
 			final long id = tx.call(() -> DocumentAccess.insert(gpx));
 			tx.commit();

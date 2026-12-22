@@ -35,14 +35,21 @@ final class LinkAccess {
 	private LinkAccess() {
 	}
 
-	private static final Dctor<Link> DCTOR = Dctor.of(
-		field("href", link -> link.getHref().toString()),
-		field("text", Link::getText),
-		field("type", Link::getType)
-	);
+	private static final Dctor<Link>
+		DCTOR =
+		Dctor.of(
+			field("href", link -> link.getHref().toString()),
+			field("text", Link::getText),
+			field("type", Link::getType)
+		);
 
-	private static final RowParser<Link> PARSER = (row, _) ->
-		Link.of(row.getString("href"), row.getString("text"), row.getString("type"));
+	private static final RowParser<Link>
+		PARSER =
+		(row, _) -> Link.of(
+			row.getString("href"),
+			row.getString("text"),
+			row.getString("type")
+		);
 
 	enum Owner {
 		METADATA("metadata_id"),
@@ -58,11 +65,13 @@ final class LinkAccess {
 			insert = Query.of("""
 				INSERT INTO gpx.link(%s, position, href, text, type)
 				VALUES (:id, :position, :href, :text, :type)
-				""".formatted(column));
+				""".formatted(column)
+			);
 			select = Query.of("""
 				SELECT href, text, type FROM gpx.link
 				WHERE %s = :id ORDER BY position
-				""".formatted(column));
+				""".formatted(column)
+			);
 		}
 
 	}
@@ -73,12 +82,17 @@ final class LinkAccess {
 		final var query = owner.insert.on(value("id", id));
 		int position = 0;
 		for (var link : links) {
-			query.on(value("position", position++)).on(link, DCTOR).executeUpdate();
+			query
+				.on(value("position", position++))
+				.on(link, DCTOR)
+				.executeUpdate();
 		}
 	}
 
 	static List<Link> select(final Owner owner, final long id) throws SQLException {
-		return owner.select.on(value("id", id)).as(PARSER.list());
+		return owner.select
+			.on(value("id", id))
+			.as(PARSER.list());
 	}
 
 }

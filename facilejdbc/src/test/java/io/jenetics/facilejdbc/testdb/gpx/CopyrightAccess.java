@@ -36,35 +36,55 @@ final class CopyrightAccess {
 	private CopyrightAccess() {
 	}
 
-	private static final Dctor<Copyright> DCTOR = Dctor.of(
-		field("author", Copyright::getAuthor),
-		field("year", copyright -> copyright.getYear().map(Year::getValue)),
-		field("license", copyright -> copyright.getLicense().map(URI::toString))
-	);
-
-	private static final RowParser<Copyright> PARSER = (row, _) -> {
-		final var year = row.getObject("year", Integer.class);
-		final var license = row.getString("license");
-		return Copyright.of(
-			row.getString("author"), year == null ? null : Year.of(year),
-			license == null ? null : URI.create(license)
+	private static final Dctor<Copyright>
+		DCTOR =
+		Dctor.of(
+			field("author", Copyright::getAuthor),
+			field("year", c -> c.getYear().map(Year::getValue)),
+			field("license", c -> c.getLicense().map(URI::toString))
 		);
-	};
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.copyright(metadata_id, author, year, license)
-		VALUES (:metadata_id, :author, :year, :license)
-		""");
-	private static final Query SELECT = Query.of("""
-		SELECT author, year, license FROM gpx.copyright WHERE metadata_id = :id
-		""");
+	private static final RowParser<Copyright>
+		PARSER =
+		(row, _) -> {
+			final var year = row.getObject("year", Integer.class);
+			final var license = row.getString("license");
+
+			return Copyright.of(
+				row.getString("author"),
+				year == null ? null : Year.of(year),
+				license == null ? null : URI.create(license)
+			);
+		};
+
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.copyright(metadata_id, author, year, license)
+			VALUES (:metadata_id, :author, :year, :license)
+			"""
+		);
+
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT author, year, license
+			FROM gpx.copyright
+			WHERE metadata_id = :id
+			"""
+		);
 
 	static void insert(final long id, final Copyright copyright) throws SQLException {
-		INSERT.on(value("metadata_id", id)).on(copyright, DCTOR).executeUpdate();
+		INSERT
+			.on(value("metadata_id", id))
+			.on(copyright, DCTOR)
+			.executeUpdate();
 	}
 
 	static Copyright select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.singleNull());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.singleNull());
 	}
 
 }

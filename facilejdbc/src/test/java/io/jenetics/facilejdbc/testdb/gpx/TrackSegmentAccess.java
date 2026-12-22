@@ -35,33 +35,50 @@ final class TrackSegmentAccess {
 	private TrackSegmentAccess() {
 	}
 
-	private static final Dctor<TrackSegment> DCTOR = Dctor.of(
-		field("extensions", TrackSegment::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
-	);
+	private static final Dctor<TrackSegment>
+		DCTOR =
+		Dctor.of(
+			field("extensions", TrackSegment::getExtensions, e -> e.map(XmlExtensions::encode))
+		);
 
-	private static final RowParser<TrackSegment> PARSER = (row, _) -> TrackSegment.of(
-		WayPointAccess.select(WayPointAccess.Owner.SEGMENT, row.getLong("id")),
-		XmlExtensions.decode(row.getString("extensions"))
-	);
+	private static final RowParser<TrackSegment>
+		PARSER =
+		(row, _) -> TrackSegment.of(
+			WayPointAccess.select(WayPointAccess.Owner.SEGMENT, row.getLong("id")),
+			XmlExtensions.decode(row.getString("extensions"))
+		);
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.track_segment(track_id, position, extensions)
-		VALUES (:track_id, :position, :extensions)
-		""");
-	private static final Query SELECT = Query.of("""
-		SELECT id, extensions FROM gpx.track_segment
-		WHERE track_id = :id ORDER BY position
-		""");
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.track_segment(track_id, position, extensions)
+			VALUES (:track_id, :position, :extensions)
+			"""
+		);
 
-	static void insertAll(
-		final long trackId,
-		final List<TrackSegment> segments
-	) throws SQLException {
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT id, extensions
+			FROM gpx.track_segment
+			WHERE track_id = :id
+			ORDER BY position
+			"""
+		);
+
+	static void insertAll(final long trackId, final List<TrackSegment> segments)
+		throws SQLException
+	{
 		final var query = INSERT.on(value("track_id", trackId));
+
 		int position = 0;
 		for (var segment : segments) {
-			final long id = query.on(value("position", position++))
-				.on(segment, DCTOR).executeInsert().orElseThrow();
+			final long id = query
+				.on(value("position", position++))
+				.on(segment, DCTOR)
+				.executeInsert()
+				.orElseThrow();
+
 			WayPointAccess.insert(WayPointAccess.Owner.SEGMENT, id, segment.getPoints());
 		}
 	}

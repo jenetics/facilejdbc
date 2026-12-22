@@ -45,69 +45,100 @@ final class WayPointAccess {
 	private WayPointAccess() {
 	}
 
-	private static final Dctor<WayPoint> DCTOR = Dctor.of(
-		field("latitude", point -> point.getLatitude().doubleValue()),
-		field("longitude", point -> point.getLongitude().doubleValue()),
-		field("elevation", point -> point.getElevation().map(Length::doubleValue)),
-		field("speed", point -> point.getSpeed().map(Speed::doubleValue)),
-		field("time", WayPoint::getTime),
-		field("magnetic_variation", point -> point.getMagneticVariation().map(Degrees::doubleValue)),
-		field("geoid_height", point -> point.getGeoidHeight().map(Length::doubleValue)),
-		field("name", WayPoint::getName),
-		field("comment", WayPoint::getComment),
-		field("description", WayPoint::getDescription),
-		field("source", WayPoint::getSource),
-		field("symbol", WayPoint::getSymbol),
-		field("type", WayPoint::getType),
-		field("fix", point -> point.getFix().map(Fix::getValue)),
-		field("sat", point -> point.getSat().map(UInt::intValue)),
-		field("hdop", WayPoint::getHdop),
-		field("vdop", WayPoint::getVdop),
-		field("pdop", WayPoint::getPdop),
-		field("age_of_dgps_data_seconds", point -> point.getAgeOfGPSData().map(Duration::getSeconds)),
-		field("age_of_dgps_data_nano", point -> point.getAgeOfGPSData().map(Duration::getNano)),
-		field("dgps_id", point -> point.getDGPSID().map(DGPSStation::intValue)),
-		field("course", point -> point.getCourse().map(Degrees::doubleValue)),
-		field("extensions", WayPoint::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
-	);
-
-	private static final RowParser<WayPoint> PARSER = (row, _) -> {
-		final var elevation = row.getObject("elevation", Double.class);
-		final var speed = row.getObject("speed", Double.class);
-		final var time = row.getObject("time", OffsetDateTime.class);
-		final var magneticVariation = row.getObject("magnetic_variation", Double.class);
-		final var geoidHeight = row.getObject("geoid_height", Double.class);
-		final var fix = row.getString("fix");
-		final var sat = row.getObject("sat", Integer.class);
-		final var ageSeconds = row.getObject("age_of_dgps_data_seconds", Long.class);
-		final var dgpsId = row.getObject("dgps_id", Integer.class);
-		final var course = row.getObject("course", Double.class);
-		return WayPoint.of(
-			Latitude.ofDegrees(row.getDouble("latitude")),
-			Longitude.ofDegrees(row.getDouble("longitude")),
-			elevation == null ? null : Length.of(elevation, Length.Unit.METER),
-			speed == null ? null : Speed.of(speed, Speed.Unit.METERS_PER_SECOND),
-			time == null ? null : time.toInstant(),
-			magneticVariation == null ? null : Degrees.ofDegrees(magneticVariation),
-			geoidHeight == null ? null : Length.of(geoidHeight, Length.Unit.METER),
-			row.getString("name"), row.getString("comment"), row.getString("description"),
-			row.getString("source"), LinkAccess.select(LinkAccess.Owner.WAY_POINT, row.getLong("id")),
-			row.getString("symbol"), row.getString("type"),
-			fix == null ? null : Fix.ofName(fix).orElseThrow(), sat == null ? null : UInt.of(sat),
-			row.getObject("hdop", Double.class), row.getObject("vdop", Double.class),
-			row.getObject("pdop", Double.class),
-			ageSeconds == null ? null : Duration.ofSeconds(ageSeconds, row.getInt("age_of_dgps_data_nano")),
-			dgpsId == null ? null : DGPSStation.of(dgpsId),
-			course == null ? null : Degrees.ofDegrees(course),
-			XmlExtensions.decode(row.getString("extensions"))
+	private static final Dctor<WayPoint>
+		DCTOR =
+		Dctor.of(
+			field("latitude", p -> p.getLatitude().doubleValue()),
+			field("longitude", p -> p.getLongitude().doubleValue()),
+			field("elevation", p -> p.getElevation().map(Length::doubleValue)),
+			field("speed", p -> p.getSpeed().map(Speed::doubleValue)),
+			field("time", WayPoint::getTime),
+			field("magnetic_variation", p -> p.getMagneticVariation().map(Degrees::doubleValue)),
+			field("geoid_height", p -> p.getGeoidHeight().map(Length::doubleValue)),
+			field("name", WayPoint::getName),
+			field("comment", WayPoint::getComment),
+			field("description", WayPoint::getDescription),
+			field("source", WayPoint::getSource),
+			field("symbol", WayPoint::getSymbol),
+			field("type", WayPoint::getType),
+			field("fix", p -> p.getFix().map(Fix::getValue)),
+			field("sat", point -> point.getSat().map(UInt::intValue)),
+			field("hdop", WayPoint::getHdop),
+			field("vdop", WayPoint::getVdop),
+			field("pdop", WayPoint::getPdop),
+			field("age_of_dgps_data_seconds", p -> p.getAgeOfGPSData().map(Duration::getSeconds)),
+			field("age_of_dgps_data_nano", p -> p.getAgeOfGPSData().map(Duration::getNano)),
+			field("dgps_id", p -> p.getDGPSID().map(DGPSStation::intValue)),
+			field("course", p -> p.getCourse().map(Degrees::doubleValue)),
+			field("extensions", WayPoint::getExtensions, e -> e.map(XmlExtensions::encode))
 		);
-	};
+
+	private static final RowParser<WayPoint>
+		PARSER =
+		(row, _) -> {
+			final var elevation = row.getObject("elevation", Double.class);
+			final var speed = row.getObject("speed", Double.class);
+			final var time = row.getObject("time", OffsetDateTime.class);
+			final var magneticVariation = row.getObject("magnetic_variation", Double.class);
+			final var geoidHeight = row.getObject("geoid_height", Double.class);
+			final var fix = row.getString("fix");
+			final var sat = row.getObject("sat", Integer.class);
+			final var ageSeconds = row.getObject("age_of_dgps_data_seconds", Long.class);
+			final var dgpsId = row.getObject("dgps_id", Integer.class);
+			final var course = row.getObject("course", Double.class);
+
+			return WayPoint.of(
+				Latitude.ofDegrees(row.getDouble("latitude")),
+				Longitude.ofDegrees(row.getDouble("longitude")),
+				elevation == null ? null : Length.of(elevation, Length.Unit.METER),
+				speed == null ? null : Speed.of(speed, Speed.Unit.METERS_PER_SECOND),
+				time == null ? null : time.toInstant(),
+				magneticVariation == null ? null : Degrees.ofDegrees(magneticVariation),
+				geoidHeight == null ? null : Length.of(geoidHeight, Length.Unit.METER),
+				row.getString("name"),
+				row.getString("comment"),
+				row.getString("description"),
+				row.getString("source"),
+				LinkAccess.select(LinkAccess.Owner.WAY_POINT, row.getLong("id")),
+				row.getString("symbol"),
+				row.getString("type"),
+				fix == null ? null : Fix.ofName(fix).orElseThrow(),
+				sat == null ? null : UInt.of(sat),
+				row.getObject("hdop", Double.class),
+				row.getObject("vdop", Double.class),
+				row.getObject("pdop", Double.class),
+				ageSeconds == null ? null : Duration.ofSeconds(ageSeconds, row.getInt("age_of_dgps_data_nano")),
+				dgpsId == null ? null : DGPSStation.of(dgpsId),
+				course == null ? null : Degrees.ofDegrees(course),
+				XmlExtensions.decode(row.getString("extensions"))
+			);
+		};
 
 	private static final String COLUMNS = """
-		position, latitude, longitude, elevation, speed, time,
-		magnetic_variation, geoid_height, name, comment, description, source,
-		symbol, type, fix, sat, hdop, vdop, pdop, age_of_dgps_data_seconds,
-		age_of_dgps_data_nano, dgps_id, course, extensions
+		position,
+		latitude,
+		longitude,
+		elevation,
+		speed,
+		time,
+		magnetic_variation,
+		geoid_height,
+		name,
+		comment,
+		description,
+		source,
+		symbol,
+		type,
+		fix,
+		sat,
+		hdop,
+		vdop,
+		pdop,
+		age_of_dgps_data_seconds,
+		age_of_dgps_data_nano,
+		dgps_id,
+		course,
+		extensions
 		""";
 
 	enum Owner {
@@ -121,30 +152,59 @@ final class WayPointAccess {
 		Owner(final String column) {
 			insert = Query.of("""
 				INSERT INTO gpx.way_point(%s, %s)
-				VALUES (:owner, :position, :latitude, :longitude, :elevation, :speed, :time,
-					:magnetic_variation, :geoid_height, :name, :comment, :description, :source,
-					:symbol, :type, :fix, :sat, :hdop, :vdop, :pdop, :age_of_dgps_data_seconds,
-					:age_of_dgps_data_nano, :dgps_id, :course, :extensions)
+				VALUES (
+					:owner,
+					:position,
+					:latitude,
+					:longitude,
+					:elevation,
+					:speed,
+					:time,
+					:magnetic_variation,
+					:geoid_height,
+					:name,
+					:comment,
+					:description,
+					:source,
+					:symbol,
+					:type,
+					:fix,
+					:sat,
+					:hdop,
+					:vdop,
+					:pdop,
+					:age_of_dgps_data_seconds,
+					:age_of_dgps_data_nano,
+					:dgps_id,
+					:course,
+					:extensions
+				)
 				""".formatted(column, COLUMNS));
+
 			select = Query.of("""
-				SELECT id, %s FROM gpx.way_point WHERE %s = :owner ORDER BY position
-				""".formatted(COLUMNS, column));
+				SELECT id, %s
+				FROM gpx.way_point
+				WHERE %s = :owner
+				ORDER BY position
+				""".formatted(COLUMNS, column)
+			);
 		}
 
 	}
 
-	static void insert(
-		final Owner owner,
-		final long id,
-		final List<WayPoint> points
-	)
+	static void insert(final Owner owner, final long id, final List<WayPoint> points)
 		throws SQLException
 	{
 		final var query = owner.insert.on(value("owner", id));
+
 		int position = 0;
 		for (var point : points) {
-			final long pointId = query.on(value("position", position++))
-				.on(point, DCTOR).executeInsert().orElseThrow();
+			final long pointId = query
+				.on(value("position", position++))
+				.on(point, DCTOR)
+				.executeInsert()
+				.orElseThrow();
+
 			LinkAccess.insert(LinkAccess.Owner.WAY_POINT, pointId, point.getLinks());
 		}
 	}

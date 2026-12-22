@@ -35,32 +35,53 @@ final class DocumentAccess {
 	private DocumentAccess() {
 	}
 
-	private static final Dctor<GPX> DCTOR = Dctor.of(
-		field("version", GPX::getVersion),
-		field("creator", GPX::getCreator),
-		field("extensions", GPX::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
-	);
-
-	private static final RowParser<GPX> PARSER = (row, _) -> {
-		final long id = row.getLong("id");
-		return GPX.of(
-			GPX.Version.of(row.getString("version")), row.getString("creator"),
-			MetadataAccess.select(id), WayPointAccess.select(WayPointAccess.Owner.DOCUMENT, id),
-			RouteAccess.select(id), TrackAccess.select(id),
-			XmlExtensions.decode(row.getString("extensions"))
+	private static final Dctor<GPX>
+		DCTOR =
+		Dctor.of(
+			field("version", GPX::getVersion),
+			field("creator", GPX::getCreator),
+			field("extensions", GPX::getExtensions, e -> e.map(XmlExtensions::encode))
 		);
-	};
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.document(version, creator, extensions)
-		VALUES (:version, :creator, :extensions)
-		""");
-	private static final Query SELECT = Query.of("""
-		SELECT id, version, creator, extensions FROM gpx.document WHERE id = :id
-		""");
+	private static final RowParser<GPX>
+		PARSER =
+		(row, _) -> {
+			final long id = row.getLong("id");
+
+			return GPX.of(
+				GPX.Version.of(row.getString("version")),
+				row.getString("creator"),
+				MetadataAccess.select(id),
+				WayPointAccess.select(WayPointAccess.Owner.DOCUMENT, id),
+				RouteAccess.select(id),
+				TrackAccess.select(id),
+				XmlExtensions.decode(row.getString("extensions"))
+			);
+		};
+
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.document(version, creator, extensions)
+			VALUES (:version, :creator, :extensions)
+			"""
+		);
+
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT id, version, creator, extensions
+			FROM gpx.document
+			WHERE id = :id
+			"""
+		);
 
 	static long insert(final GPX gpx) throws SQLException {
-		final long id = INSERT.on(gpx, DCTOR).executeInsert().orElseThrow();
+		final long id = INSERT
+			.on(gpx, DCTOR)
+			.executeInsert()
+			.orElseThrow();
+
 		if (gpx.getMetadata().isPresent()) {
 			MetadataAccess.insert(id, gpx.getMetadata().orElseThrow());
 		}
@@ -71,7 +92,9 @@ final class DocumentAccess {
 	}
 
 	static Optional<GPX> findById(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.singleOpt());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.singleOpt());
 	}
 
 }

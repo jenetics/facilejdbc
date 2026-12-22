@@ -34,34 +34,64 @@ final class BoundsAccess {
 	private BoundsAccess() {
 	}
 
-	private static final Dctor<Bounds> DCTOR = Dctor.of(
-		field("min_latitude", bounds -> bounds.getMinLatitude().doubleValue()),
-		field("min_longitude", bounds -> bounds.getMinLongitude().doubleValue()),
-		field("max_latitude", bounds -> bounds.getMaxLatitude().doubleValue()),
-		field("max_longitude", bounds -> bounds.getMaxLongitude().doubleValue())
-	);
+	private static final Dctor<Bounds>
+		DCTOR =
+		Dctor.of(
+			field("min_latitude", b -> b.getMinLatitude().doubleValue()),
+			field("min_longitude", b -> b.getMinLongitude().doubleValue()),
+			field("max_latitude", b -> b.getMaxLatitude().doubleValue()),
+			field("max_longitude", b -> b.getMaxLongitude().doubleValue())
+		);
 
-	private static final RowParser<Bounds> PARSER = (row, _) -> Bounds.of(
-		row.getDouble("min_latitude"), row.getDouble("min_longitude"),
-		row.getDouble("max_latitude"), row.getDouble("max_longitude")
-	);
+	private static final RowParser<Bounds>
+		PARSER =
+		(row, _) -> Bounds.of(
+			row.getDouble("min_latitude"),
+			row.getDouble("min_longitude"),
+			row.getDouble("max_latitude"),
+			row.getDouble("max_longitude")
+		);
 
-	private static final Query INSERT = Query.of("""
-		INSERT INTO gpx.bounds(metadata_id, min_latitude, min_longitude, max_latitude, max_longitude)
-		VALUES (:metadata_id, :min_latitude, :min_longitude, :max_latitude, :max_longitude)
-		""");
+	private static final Query
+		INSERT =
+		Query.of("""
+			INSERT INTO gpx.bounds(
+			    metadata_id,
+			    min_latitude,
+			    min_longitude,
+			    max_latitude,
+			    max_longitude
+			)
+			VALUES (
+			    :metadata_id,
+			    :min_latitude,
+			    :min_longitude,
+			    :max_latitude,
+			    :max_longitude
+			)
+			"""
+		);
 
-	private static final Query SELECT = Query.of("""
-		SELECT min_latitude, min_longitude, max_latitude, max_longitude
-		FROM gpx.bounds WHERE metadata_id = :id
-		""");
+	private static final Query
+		SELECT =
+		Query.of("""
+			SELECT min_latitude, min_longitude, max_latitude, max_longitude
+			FROM gpx.bounds
+			WHERE metadata_id = :id
+			"""
+		);
 
 	static void insert(final long id, final Bounds bounds) throws SQLException {
-		INSERT.on(value("metadata_id", id)).on(bounds, DCTOR).executeUpdate();
+		INSERT
+			.on(value("metadata_id", id))
+			.on(bounds, DCTOR)
+			.executeUpdate();
 	}
 
 	static Bounds select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.singleNull());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.singleNull());
 	}
 
 }
