@@ -26,7 +26,6 @@ import static io.jenetics.facilejdbc.Reflections.create;
 import static io.jenetics.facilejdbc.Reflections.ctor;
 import static io.jenetics.facilejdbc.Reflections.value;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.RecordComponent;
 import java.util.LinkedHashMap;
 import java.util.List;

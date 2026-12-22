@@ -1,5 +1,5 @@
-![Build Status](https://github.com/jenetics/facilejdbc/actions/workflows/gradle.yml/badge.svg)
-[![Maven Central](https://maven-badges.herokuapp.com/maven-central/io.jenetics/facilejdbc/badge.svg)](https://maven-badges.herokuapp.com/maven-central/io.jenetics/facilejdbc)
+[![Build Status](https://github.com/jenetics/facilejdbc/actions/workflows/gradle.yml/badge.svg)](https://github.com/jenetics/facilejdbc/actions/workflows/gradle.yml?query=branch%3Amaster)
+[![Maven Central Version](https://img.shields.io/maven-central/v/io.jenetics/facilejdbc?color=green)](https://central.sonatype.com/artifact/io.jenetics/facilejdbc)
 [![Javadoc](https://www.javadoc.io/badge/io.jenetics/facilejdbc.svg)](http://www.javadoc.io/doc/io.jenetics/facilejdbc)
 
 **_For building and running the library, Java 25 (or above) is required._**
@@ -485,45 +485,65 @@ It is still necessary to implement the sub-inserts and sub-selects, but this can
 
 ### Transaction handling
 
-_FacileJDBC_ also contains two interfaces for simple transaction handling. The `Transaction` interface defines methods for executing one or more queries in a transactional context.
+`Transactional` is a connection factory. Its `open()` method acquires a fresh connection and returns an `AutoCloseable` `TxScope` that owns it:
 
 ```java
-final Transaction transaction = ...;
-// Inserting a new link into the DB and returning 
-// the  primary key of the newly inserted row.
-final long id = transaction.apply(conn -> insertLink(link, conn));
+final Transactional db = dataSource::getConnection;
+
+try (TxScope tx = db.open()) {
+    final long id = INSERT_QUERY
+        .on(author, DCTOR)
+        .executeInsert(tx.connection())
+        .orElseThrow();
+
+    tx.commit();
+}
 ```
 
-If you are not interested in the return value of the SQL execution, you can use the `accept` method instead. In the case of an error, the connection is rolled back. If everything works fine, the connection is committed.
+Call `commit()` only after all work succeeds, as the last action in the try block. Closing without successful completion rolls back, even on a normal exit. Closing the root always attempts to close its owned connection. An exception after a successful root commit cannot undo that commit.
+
+Each `db.open()` starts an independent transaction. To nest work on the same connection, open a child from the active scope:
 
 ```java
-transaction.accept(conn -> insertLink(link, conn));
+try (TxScope outer = db.open()) {
+    insertOrder(outer.connection());
+
+    try (TxScope inner = outer.open()) {
+        insertItems(inner.connection());
+        inner.commit(); // Completes the child; no JDBC commit yet.
+    }
+
+    validateOrder();
+    outer.commit(); // Commits both operations once.
+}
 ```
 
-The second interface is the `Transactional` interface, which represents the _transactional_ capability, typically exposed by a database. In this sense, it can be seen as a minimal database  interface, just by exposing a `Connection` factory method, `Transactional::connection`. Since `Transactional` is a functional interface, it can easily created by defining the `Connection` factory method.
+If validation fails, both operations are rolled back. Closing a joined child without `commit()` marks its enclosing transaction unit rollback-only, including when its exception is caught outside that child. A later commit is rejected with `SQLException`; closing the root rolls back all work.
+
+Recoverable optional work requires an explicit savepoint scope:
 
 ```java
-final Transactional db = () -> DriverManager.getConnection(
-    "jdbc:hsqldb:mem:testdb",
-    "SA",
-    ""
-);
+try (TxScope outer = db.open()) {
+    insertOrder(outer.connection());
+
+    try (TxScope optional = outer.openSavepoint()) {
+        insertOptionalDetails(optional.connection());
+        optional.commit(); // Releases the savepoint; does not commit the transaction.
+    } catch (SQLException e) {
+        // Handle a recoverable failure in the optional work.
+    }
+
+    outer.commit();
+}
 ```
 
-The example above shows how to create a `Transactional` instance for a HSQLDB in-memory database, perfectly usable for testing purposes. Then it can be used for performing some SQL inserts.
+An uncommitted savepoint scope rolls back only its work, so its parent can continue after handling the failure. Joined children inside a savepoint share that savepoint's rollback-only state. JDBC savepoint creation and rollback support are required. If `releaseSavepoint()` throws `SQLFeatureNotSupportedException`, the child still completes successfully: release is deferred to transaction completion and is not attempted again within that root scope. Other savepoint setup or cleanup failures mark the entire transaction rollback-only, so catching such a failure does not allow the root to commit. Rolled-back savepoints are left to transaction completion for cleanup because drivers differ in whether rollback invalidates the JDBC savepoint object.
 
-```java
-final long bookId = db.transaction().apply(conn ->
-    Book.insert(book, conn)
-);
-``` 
+Scopes are confined to their opening thread and must be closed in reverse opening order. A parent cannot perform work or commit while a child remains open. After commit or a failed commit, only close is allowed. Reentrant scope operations are rejected while savepoint creation, commit or cleanup is in progress anywhere in the same transaction. Closing an already closed scope or re-entering close on the scope currently being cleaned up does nothing. If the root is closed with children still open, it aborts the transaction, invalidates the children and closes the connection before reporting the ordering violation.
 
-For production code you usually have a `DataSource`, which represents the connection to the DB. It's equally easy to create a `Transactional` object from a given `DataSource` instance.
+Use the scoped connection only within its lifetime. Do not directly commit, roll back, close or change its autocommit mode; consume result streams before committing. The factory must supply a fresh connection without outstanding caller work. The root restores its original autocommit mode after successful commit or rollback. If rollback fails, it skips restoration to avoid implicitly committing unresolved work, and still attempts to close the connection. Cleanup failures are reported, with additional failures suppressed; try-with-resources preserves an exception from the work as the primary failure.
 
-```java
-final DataSource ds = ...;
-final Transactional db = ds::getConnection;
-```
+The `Transaction` interface and its methods, plus `Transactional.transaction()` and `Transactional.txm(...)`, are deprecated since 3.0 and retained for compatibility. Their existing callback behavior and legacy strategy overrides remain unchanged. The new `open()` API does not invoke `txm` overrides. Do not mix the legacy transaction helpers with a `TxScope` connection; migrate callback bodies into a try-with-resources scope with an explicit final `commit()`.
 
 ## Release notes
 
