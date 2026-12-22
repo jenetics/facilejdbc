@@ -559,7 +559,7 @@ public final class Query implements Serializable {
 	{
 		try (ResultSet keys = stmt.getGeneratedKeys()) {
 			@SuppressWarnings("unchecked")
-			final var key = (Optional<K>)keyParser.singleOpt().parse(keys, conn);
+			final var key = (Optional<K>)keyParser.firstOpt().parse(keys, conn);
 			return key;
 		}
 	}

@@ -156,6 +156,30 @@ public interface RowParser<T> {
 	}
 
 	/**
+	 * Wrap the parsed value in an {@link Optional}. A {@code null} result
+	 * becomes {@link Optional#empty()}. Apply this method directly to a
+	 * built-in column parser to distinguish SQL {@code NULL} from zero or
+	 * {@code false} before mapping the value.
+	 * {@snippet lang="java":
+	 * final RowParser<Optional<Integer>> pages = RowParser.int32("pages").optional();
+	 * final List<Optional<Integer>> counts = Query.of("SELECT pages FROM book")
+	 *     .as(pages.list(), conn);
+	 * }
+	 * For custom and composed parsers, the result of the entire parser
+	 * determines presence. A custom parser using a primitive JDBC getter
+	 * must check {@link Row#wasNull()} itself and return {@code null} for
+	 * SQL {@code NULL}. Missing columns and parsing errors propagate.
+	 *
+	 * @see #singleOpt()
+	 * @see #firstOpt()
+	 * @return a parser producing an optional value for each row
+	 * @since 3.0
+	 */
+	default RowParser<Optional<T>> optional() {
+		return map(Optional::ofNullable);
+	}
+
+	/**
 	 * Return a row-parser which wraps the result object into a {@link Stored}
 	 * record, which contains the primary key of the parsed record. The primary
 	 * key is parsed with the given {@code keyParser}.
@@ -184,16 +208,70 @@ public interface RowParser<T> {
 	}
 
 	/**
-	 * Return a new parser which expects at least one result. If no result is
-	 * available, a {@link NoSuchElementException} is thrown by the parser.  If
-	 * more than one result is available, the first one is returned.
+	 * Parse exactly one row. The returned parser throws a
+	 * {@link NoSuchElementException} for an empty result and an
+	 * {@link SQLException} (SQL state {@code 21000}) for multiple rows.
+	 * A row that parses to {@code null} still counts as one row.
 	 *
+	 * @see #first()
 	 * @see #singleNull()
 	 * @see #singleOpt()
-	 *
-	 * @return a new parser which expects at least one result
+	 * @return a parser for exactly one row
 	 */
 	default ResultSetParser<T> single() {
+		return (rs, conn) -> {
+			if (!rs.next()) {
+				throw new NoSuchElementException();
+			}
+			return parseSingle(rs, conn);
+		};
+	}
+
+	/**
+	 * Parse at most one row, returning {@code null} for an empty result.
+	 * The returned parser throws an {@link SQLException} (SQL state
+	 * {@code 21000}) for multiple rows.
+	 *
+	 * @see #firstNull()
+	 * @return a parser for zero or one row
+	 */
+	default ResultSetParser<T> singleNull() {
+		return (rs, conn) -> rs.next() ? parseSingle(rs, conn) : null;
+	}
+
+	/**
+	 * Parse at most one row, returning {@link Optional#empty()} for an empty
+	 * result or a row that parses to {@code null}. The returned parser throws
+	 * an {@link SQLException} (SQL state {@code 21000}) for multiple rows.
+	 *
+	 * @see #firstOpt()
+	 * @return a parser for zero or one row
+	 */
+	default ResultSetParser<Optional<T>> singleOpt() {
+		return (rs, conn) -> rs.next()
+			? Optional.ofNullable(parseSingle(rs, conn))
+			: Optional.empty();
+	}
+
+	private T parseSingle(final ResultSet rs, final Connection conn)
+		throws SQLException
+	{
+		final T value = parse(ResultSetRow.of(rs), conn);
+		if (rs.next()) {
+			throw new SQLException("Expected at most one row, but found multiple rows.", "21000");
+		}
+		return value;
+	}
+
+	/**
+	 * Parse the first row and ignore any remaining rows. The returned parser
+	 * throws a {@link NoSuchElementException} for an empty result.
+	 *
+	 * @see #single()
+	 * @return a parser for the first row
+	 * @since 3.0
+	 */
+	default ResultSetParser<T> first() {
 		return (rs, conn) -> {
 			if (rs.next()) {
 				return parse(ResultSetRow.of(rs), conn);
@@ -203,32 +281,29 @@ public interface RowParser<T> {
 	}
 
 	/**
-	 * Return a new parser which parses a single selection result. If no result
-	 * is available, {@code null} is returned by the parse.
+	 * Parse the first row and ignore any remaining rows. Return {@code null}
+	 * for an empty result.
 	 *
-	 * @see #single()
-	 * @see #singleOpt()
-	 *
-	 * @return a new parser which parses a single selection result or
-	 *         {@code null} if not available
+	 * @see #singleNull()
+	 * @return a parser for the first row, if present
+	 * @since 3.0
 	 */
-	default ResultSetParser<T> singleNull() {
+	default ResultSetParser<T> firstNull() {
 		return (rs, conn) -> rs.next()
 			? parse(ResultSetRow.of(rs), conn)
 			: null;
 	}
 
 	/**
-	 * Return a new parser which parses a single selection result. If no result
-	 * is available, {@link Optional#empty()} is returned by the parse.
+	 * Parse the first row and ignore any remaining rows. Return
+	 * {@link Optional#empty()} for an empty result or a first row that parses
+	 * to {@code null}.
 	 *
-	 * @see #single()
-	 * @see #singleNull()
-	 *
-	 * @return a new parser which parses a single selection result or
-	 *         {@link Optional#empty()} if not available
+	 * @see #singleOpt()
+	 * @return a parser for the first row, if present
+	 * @since 3.0
 	 */
-	default ResultSetParser<Optional<T>> singleOpt() {
+	default ResultSetParser<Optional<T>> firstOpt() {
 		return (rs, conn) -> rs.next()
 			? Optional.ofNullable(parse(ResultSetRow.of(rs), conn))
 			: Optional.empty();
@@ -525,6 +600,25 @@ public interface RowParser<T> {
 		return (row, conn) -> row.getObject(name, type);
 	}
 
+	// Only the getter knows which column was read last. Preserve JDBC's
+	// primitive defaults unless the caller explicitly requests optional().
+	private static <T> RowParser<T> primitive(final SqlFunction<Row, T> getter) {
+		return new RowParser<>() {
+			@Override
+			public T parse(final Row row, final Connection conn) throws SQLException {
+				return getter.apply(row);
+			}
+
+			@Override
+			public RowParser<Optional<T>> optional() {
+				return (row, _) -> {
+					final T value = getter.apply(row);
+					return row.wasNull() ? Optional.empty() : Optional.of(value);
+				};
+			}
+		};
+	}
+
 	/**
 	 * Return a row parser for byte values for the given column name.
 	 *
@@ -534,7 +628,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Byte> int8(final String name) {
-		return (row, conn) -> row.getByte(name);
+		return primitive(row -> row.getByte(name));
 	}
 
 	/**
@@ -546,7 +640,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Byte> int8(final int index) {
-		return (row, conn) -> row.getByte(index);
+		return primitive(row -> row.getByte(index));
 	}
 
 	/**
@@ -558,7 +652,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Short> int16(final String name) {
-		return (row, conn) -> row.getShort(name);
+		return primitive(row -> row.getShort(name));
 	}
 
 	/**
@@ -570,7 +664,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Short> int16(final int index) {
-		return (row, conn) -> row.getShort(index);
+		return primitive(row -> row.getShort(index));
 	}
 
 	/**
@@ -580,7 +674,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Integer> int32(final String name) {
-		return (row, conn) -> row.getInt(name);
+		return primitive(row -> row.getInt(name));
 	}
 
 	/**
@@ -590,7 +684,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Integer> int32(final int index) {
-		return (row, conn) -> row.getInt(index);
+		return primitive(row -> row.getInt(index));
 	}
 
 	/**
@@ -600,7 +694,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Long> int64(final String name) {
-		return (row, conn) -> row.getLong(name);
+		return primitive(row -> row.getLong(name));
 	}
 
 	/**
@@ -610,7 +704,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Long> int64(final int index) {
-		return (row, conn) -> row.getLong(index);
+		return primitive(row -> row.getLong(index));
 	}
 
 	/**
@@ -622,7 +716,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Float> float32(final String name) {
-		return (row, conn) -> row.getFloat(name);
+		return primitive(row -> row.getFloat(name));
 	}
 
 	/**
@@ -634,7 +728,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Float> float32(final int index) {
-		return (row, conn) -> row.getFloat(index);
+		return primitive(row -> row.getFloat(index));
 	}
 
 	/**
@@ -646,7 +740,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Double> float64(final String name) {
-		return (row, conn) -> row.getDouble(name);
+		return primitive(row -> row.getDouble(name));
 	}
 
 	/**
@@ -658,7 +752,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Double> float64(final int index) {
-		return (row, conn) -> row.getDouble(index);
+		return primitive(row -> row.getDouble(index));
 	}
 
 	/**
@@ -694,7 +788,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Boolean> bool(final String name) {
-		return (row, conn) -> row.getBoolean(name);
+		return primitive(row -> row.getBoolean(name));
 	}
 
 	/**
@@ -706,7 +800,7 @@ public interface RowParser<T> {
 	 * @return the row-parser for the given column
 	 */
 	static RowParser<Boolean> bool(final int index) {
-		return (row, conn) -> row.getBoolean(index);
+		return primitive(row -> row.getBoolean(index));
 	}
 
 	/**

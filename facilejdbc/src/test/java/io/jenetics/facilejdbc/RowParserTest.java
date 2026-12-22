@@ -86,6 +86,66 @@ public class RowParserTest {
 		};
 	}
 
+	@Test(dataProvider = "scalarParsers")
+	public void optionalColumnsByNameAndIndex(
+		final RowParser<?> named,
+		final RowParser<?> indexed,
+		final Object expected
+	) throws SQLException {
+		final var nulls = Query.of("""
+			SELECT CAST(NULL AS TINYINT) AS b, CAST(NULL AS SMALLINT) AS s,
+			       CAST(NULL AS INTEGER) AS i, CAST(NULL AS BIGINT) AS l,
+			       CAST(NULL AS REAL) AS f, CAST(NULL AS DOUBLE) AS d,
+			       CAST(NULL AS DECIMAL(8,2)) AS amount, CAST(NULL AS BOOLEAN) AS flag,
+			       CAST(NULL AS VARCHAR(20)) AS name
+			FROM (VALUES(0))
+			""");
+		try (var conn = connection()) {
+			for (var parser : List.of(named, indexed)) {
+				final var optional = parser.optional().single();
+				Assert.assertEquals(SCALARS.as(optional, conn), Optional.of(expected));
+				Assert.assertTrue(nulls.as(optional, conn).isEmpty());
+			}
+		}
+	}
+
+	@Test
+	public void optionalPreservesZeroFalseAndRowCount() throws SQLException {
+		final var query = Query.of("""
+			SELECT n, flag FROM (VALUES(1, NULL, NULL), (2, 0, FALSE), (3, 7, TRUE))
+			AS t(ord, n, flag) ORDER BY ord
+			""");
+		final var numbers = RowParser.int32("n");
+		final var flags = RowParser.bool(2);
+		try (var conn = connection()) {
+			Assert.assertEquals(query.as(numbers.optional().list(), conn),
+				List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
+			Assert.assertEquals(query.as(flags.optional().list(), conn),
+				List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
+			Assert.assertEquals(query.as(numbers.list(), conn), List.of(0, 0, 7));
+			Assert.assertEquals(query.as(flags.list(), conn), List.of(false, false, true));
+			Assert.assertEquals(query.as(numbers.optional().firstOpt(), conn),
+				Optional.of(Optional.empty()));
+			Assert.expectThrows(SQLException.class, () -> query.as(numbers.optional().single(), conn));
+		}
+	}
+
+	@Test
+	public void optionalUsesTheComposedValueAndPropagatesErrors() throws SQLException {
+		final var query = Query.of("VALUES (7, CAST(NULL AS VARCHAR(20)))");
+		final var person = RowParser.compose(Person::new, RowParser.int32(1), RowParser.string(2));
+		try (var conn = connection()) {
+			Assert.assertEquals(query.as(person.optional().single(), conn),
+				Optional.of(new Person(7, null)));
+			Assert.expectThrows(SQLException.class, () ->
+				query.as(RowParser.string("missing").optional().single(), conn));
+			final var failure = new SQLException("Parsing failed");
+			final RowParser<String> broken = (row, _) -> { throw failure; };
+			Assert.assertSame(Assert.expectThrows(SQLException.class, () ->
+				query.as(broken.optional().single(), conn)), failure);
+		}
+	}
+
 	@Test
 	public void typedScalarParsersSelectDefaultIndexOrName() throws SQLException {
 		final var query = Query.of("SELECT 'first' AS name, 42 AS id FROM (VALUES(0))");
@@ -96,22 +156,74 @@ public class RowParserTest {
 		}
 	}
 
-	@Test(dataProvider = "emptyResults")
-	public void singleResultVariantsHandleEmptyAndMultipleRows(final boolean empty)
-		throws SQLException
-	{
-		final var query = empty
-			? Query.of("SELECT label FROM (VALUES(1,'b')) AS t(ord,label) WHERE ord < 0")
-			: LABELS;
+	@Test
+	public void emptyResultVariants() throws SQLException {
+		final var query = Query.of("SELECT label FROM (VALUES(1,'b')) AS t(ord,label) WHERE ord < 0");
 		final var parser = RowParser.string(1);
 		try (var conn = connection()) {
-			if (empty) {
-				Assert.expectThrows(NoSuchElementException.class, () -> query.as(parser.single(), conn));
-			} else {
-				Assert.assertEquals(query.as(parser.single(), conn), "b");
+			Assert.expectThrows(NoSuchElementException.class, () -> query.as(parser.single(), conn));
+			Assert.expectThrows(NoSuchElementException.class, () -> query.as(parser.first(), conn));
+			Assert.assertNull(query.as(parser.singleNull(), conn));
+			Assert.assertNull(query.as(parser.firstNull(), conn));
+			Assert.assertTrue(query.as(parser.singleOpt(), conn).isEmpty());
+			Assert.assertTrue(query.as(parser.firstOpt(), conn).isEmpty());
+		}
+	}
+
+	@Test
+	public void oneRowResultVariants() throws SQLException {
+		final var parser = RowParser.string("name");
+		try (var conn = connection()) {
+			Assert.assertEquals(PERSON.as(parser.single(), conn), "seven");
+			Assert.assertEquals(PERSON.as(parser.singleNull(), conn), "seven");
+			Assert.assertEquals(PERSON.as(parser.singleOpt(), conn), Optional.of("seven"));
+			Assert.assertEquals(PERSON.as(parser.first(), conn), "seven");
+			Assert.assertEquals(PERSON.as(parser.firstNull(), conn), "seven");
+			Assert.assertEquals(PERSON.as(parser.firstOpt(), conn), Optional.of("seven"));
+		}
+	}
+
+	@Test
+	public void singleVariantsRejectAdditionalRowsEvenWhenFirstIsNull() throws SQLException {
+		final var parser = RowParser.string(1);
+		final var nullFirst = Query.of("""
+			SELECT label FROM (VALUES(1,NULL),(2,'a')) AS t(ord,label) ORDER BY ord
+			""");
+		try (var conn = connection()) {
+			for (var query : List.of(LABELS, nullFirst)) {
+				for (var strict : List.of(parser.single(), parser.singleNull(), parser.singleOpt())) {
+					final var error = Assert.expectThrows(SQLException.class, () -> query.as(strict, conn));
+					Assert.assertEquals(error.getSQLState(), "21000");
+				}
 			}
-			Assert.assertEquals(query.as(parser.singleNull(), conn), empty ? null : "b");
-			Assert.assertEquals(query.as(parser.singleOpt(), conn), empty ? Optional.empty() : Optional.of("b"));
+			Assert.assertNull(nullFirst.as(parser.first(), conn));
+			Assert.assertNull(nullFirst.as(parser.firstNull(), conn));
+			Assert.assertTrue(nullFirst.as(parser.firstOpt(), conn).isEmpty());
+		}
+	}
+
+	@DataProvider
+	public Object[][] firstParsers() {
+		final var parser = RowParser.string(1);
+		return new Object[][] {
+			{parser.first(), "b"},
+			{parser.firstNull(), "b"},
+			{parser.firstOpt(), Optional.of("b")}
+		};
+	}
+
+	@Test(dataProvider = "firstParsers")
+	public void firstVariantsLeaveCursorOnFirstRow(
+		final ResultSetParser<?> first,
+		final Object expected
+	) throws SQLException {
+		try (var conn = connection();
+			var stmt = conn.createStatement();
+			var rs = stmt.executeQuery(LABELS.sql()))
+		{
+			Assert.assertEquals(first.parse(rs, conn), expected);
+			Assert.assertTrue(rs.next());
+			Assert.assertEquals(rs.getString(1), "a");
 		}
 	}
 

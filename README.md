@@ -94,7 +94,8 @@ final List<Person> persons = SELECT
     .as(PARSER.list(), conn);
 ```
 
-The `Query.on` method is used for filling the query parameters. The variables uses the usual syntax for SQL bind variables. With the `Param.value` factory method it is possible to fill the defined variables. The `Query.as` method executes the query and returns the parsed result rows. For converting the query result to a _DTO_, a `RowParser` is needed. With the `RowParser.list()` method you will tell the query that you expect 0 to _n_ result rows. If only one result is expected, you need to use the `RowParser.single()` or `RowParser.singleOp()` method.
+`Query.on` binds the named parameters and `Query.as` executes the query.
+`RowParser.list()` collects all matching rows into a list.
 
 The following code snippet shows the `RowParser` implementation for our `Person` DTO.
 
@@ -112,6 +113,47 @@ Whe you are useing Java `record`s as entity objects, you can create the `RowPars
 ```java
 static final RowParser<Person> PARSER = RowParser.of(Person.class);
 ```
+
+### Optional column values
+
+Use `RowParser.optional()` for a nullable column. Each row contributes one
+`Optional` to the result, including rows where the column is SQL `NULL`.
+
+```java
+final RowParser<Optional<Integer>> pages = RowParser.int32("pages").optional();
+final List<Optional<Integer>> counts = Query.of("SELECT pages FROM book ORDER BY id")
+    .as(pages.list(), conn);
+```
+
+Apply `optional()` directly to a numeric or boolean column parser before calling
+`map`. This preserves the distinction between SQL `NULL` and a stored zero or
+`false`. For custom and composed parsers, `optional()` wraps the parser's return
+value, with `null` becoming `Optional.empty()`. A custom parser that uses a
+primitive getter such as `row.getInt(...)` must check `row.wasNull()` immediately
+after the read to detect SQL `NULL`. Missing columns and parsing errors propagate.
+
+Use `pages.single()` when exactly one row must exist and its page count may
+be absent. With `pages.singleOpt()`, the outer optional represents the row
+and the inner optional represents the page count.
+
+### Selecting one row
+
+Use `single()` when exactly one row must match. Use `first()` when several rows
+may match and you only need the first. Specify an `ORDER BY` clause to make
+that choice deterministic.
+
+| Parser | No rows | One row | Multiple rows |
+|---|---|---|---|
+| `single()` | `NoSuchElementException` | Value | `SQLException` |
+| `singleOpt()` | `Optional.empty()` | Optional value | `SQLException` |
+| `singleNull()` | `null` | Value | `SQLException` |
+| `first()` | `NoSuchElementException` | Value | First value |
+| `firstOpt()` | `Optional.empty()` | Optional value | Optional first value |
+| `firstNull()` | `null` | Value | First value |
+
+A row counts even when its parser returns `null`. The two optional variants
+wrap a parsed `null` as `Optional.empty()`. The strict variants report SQL
+state `21000` when they encounter a second row.
 
 ### Lazy (stream) select
 
@@ -624,8 +666,14 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 
 ### [3.0.0](https://github.com/jenetics/facilejdbc/milestone/10) (unreleased)
 
+#### Breaking changes
+
+* `RowParser.single()`, `singleOpt()` and `singleNull()` now reject multiple rows.
+  To keep the previous behavior, use [`first()`, `firstOpt()` and `firstNull()`](#selecting-one-row), respectively.
+
 #### Improvements
 
+* Add [`RowParser.optional()`](#optional-column-values) for nullable column values.
 * [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
 * [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.
 * [#61](https://github.com/jenetics/facilejdbc/issues/61) ([#60](https://github.com/jenetics/facilejdbc/issues/60), duplicate): Update the build system to Gradle 9.9.4 and refresh library dependencies.

@@ -37,7 +37,11 @@ import java.sql.SQLException;
  * final ResultSetParser<Person> rsp1 = parser.single();
  * final ResultSetParser<Optional<Person>> rsp2 = parser.singleOpt();
  * final ResultSetParser<List<Person>> rsp3 = parser.list();
+ * final ResultSetParser<Optional<Person>> rsp4 = parser.firstOpt();
  * }
+ * Use {@link RowParser#single()} or {@link RowParser#singleOpt()} to reject
+ * multiple rows. Use {@link RowParser#first()} or {@link RowParser#firstOpt()}
+ * to accept the first row and ignore additional rows.
  *
  * @see RowParser
  *
