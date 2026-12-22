@@ -67,7 +67,6 @@ final class WayPointAccess {
 			field("vdop", WayPoint::getVdop),
 			field("pdop", WayPoint::getPdop),
 			field("age_of_dgps_data_seconds", p -> p.getAgeOfGPSData().map(Duration::getSeconds)),
-			field("age_of_dgps_data_nano", p -> p.getAgeOfGPSData().map(Duration::getNano)),
 			field("dgps_id", p -> p.getDGPSID().map(DGPSStation::intValue)),
 			field("course", p -> p.getCourse().map(Degrees::doubleValue)),
 			field("extensions", WayPoint::getExtensions, e -> e.map(XmlExtensions::encode))
@@ -107,7 +106,7 @@ final class WayPointAccess {
 				row.getObject("hdop", Double.class),
 				row.getObject("vdop", Double.class),
 				row.getObject("pdop", Double.class),
-				ageSeconds == null ? null : Duration.ofSeconds(ageSeconds, row.getInt("age_of_dgps_data_nano")),
+				ageSeconds == null ? null : Duration.ofSeconds(ageSeconds),
 				dgpsId == null ? null : DGPSStation.of(dgpsId),
 				course == null ? null : Degrees.ofDegrees(course),
 				XmlExtensions.decode(row.getString("extensions"))
@@ -135,7 +134,6 @@ final class WayPointAccess {
 		vdop,
 		pdop,
 		age_of_dgps_data_seconds,
-		age_of_dgps_data_nano,
 		dgps_id,
 		course,
 		extensions
@@ -174,7 +172,6 @@ final class WayPointAccess {
 					:vdop,
 					:pdop,
 					:age_of_dgps_data_seconds,
-					:age_of_dgps_data_nano,
 					:dgps_id,
 					:course,
 					:extensions

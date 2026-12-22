@@ -9,7 +9,7 @@
 --
 -- Coordinates are WGS84 decimal degrees, lengths are metres and speeds
 -- are metres per second. Instant values use nanosecond-precision timestamps
--- with time zone. Durations use seconds and nanoseconds.
+-- with time zone. DGPS data age is stored in whole seconds.
 --
 -- Store each complete extensions document as CLOB text. The repository binds
 -- and reads serialized XML as text, using the same statements as on PostgreSQL.
@@ -32,9 +32,6 @@ CREATE DOMAIN gpx.degrees AS DOUBLE PRECISION
 
 CREATE DOMAIN gpx.uint AS INTEGER
     CHECK (VALUE >= 0);
-
-CREATE DOMAIN gpx.nanosecond AS INTEGER
-    CHECK (VALUE BETWEEN 0 AND 999999999);
 
 CREATE DOMAIN gpx.extensions AS CLOB;
 
@@ -156,7 +153,6 @@ CREATE TABLE gpx.way_point (
     vdop DOUBLE PRECISION,
     pdop DOUBLE PRECISION,
     age_of_dgps_data_seconds BIGINT,
-    age_of_dgps_data_nano gpx.nanosecond,
     dgps_id INTEGER CHECK (dgps_id BETWEEN 0 AND 1023),
     course gpx.degrees,
     extensions gpx.extensions,
@@ -165,9 +161,6 @@ CREATE TABLE gpx.way_point (
         (CASE WHEN document_id IS NULL THEN 0 ELSE 1 END) +
         (CASE WHEN route_id IS NULL THEN 0 ELSE 1 END) +
         (CASE WHEN segment_id IS NULL THEN 0 ELSE 1 END) = 1
-    ),
-    CONSTRAINT way_point_dgps_age_complete CHECK (
-        (age_of_dgps_data_seconds IS NULL) = (age_of_dgps_data_nano IS NULL)
     ),
     CONSTRAINT way_point_document_position UNIQUE (document_id, position),
     CONSTRAINT way_point_route_position UNIQUE (route_id, position),

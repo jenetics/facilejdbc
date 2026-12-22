@@ -30,9 +30,7 @@
  * converts Instant to UTC OffsetDateTime for JDBC bindings. Read an OffsetDateTime
  * and call toInstant(). Values represent instants, independent of the session
  * time zone; sub-microsecond precision is rounded on storage.
- * Duration values use getSeconds()/getNano(). Nullable pairs must be entirely
- * present or absent; rebuild with Duration.ofSeconds. This preserves duration
- * nanoseconds without interval calendar semantics.
+ * DGPS data age is stored in whole seconds, matching JPX's GPX XML mapping.
  *
  * Extensions contain the complete, namespace-aware <extensions> DOM document,
  * including declarations needed by its children. The repository binds and
@@ -62,9 +60,6 @@ CREATE DOMAIN gpx.degrees AS DOUBLE PRECISION
 
 CREATE DOMAIN gpx.uint AS INTEGER
     CHECK (VALUE >= 0);
-
-CREATE DOMAIN gpx.nanosecond AS INTEGER
-    CHECK (VALUE BETWEEN 0 AND 999999999);
 
 CREATE DOMAIN gpx.extensions AS TEXT
     CHECK (VALUE IS NULL OR xml_is_well_formed_document(VALUE));
@@ -187,7 +182,6 @@ CREATE TABLE gpx.way_point (
     vdop DOUBLE PRECISION,
     pdop DOUBLE PRECISION,
     age_of_dgps_data_seconds BIGINT,
-    age_of_dgps_data_nano gpx.nanosecond,
     dgps_id INTEGER CHECK (dgps_id BETWEEN 0 AND 1023),
     course gpx.degrees,
     extensions gpx.extensions,
@@ -196,9 +190,6 @@ CREATE TABLE gpx.way_point (
         (CASE WHEN document_id IS NULL THEN 0 ELSE 1 END) +
         (CASE WHEN route_id IS NULL THEN 0 ELSE 1 END) +
         (CASE WHEN segment_id IS NULL THEN 0 ELSE 1 END) = 1
-    ),
-    CONSTRAINT way_point_dgps_age_complete CHECK (
-        (age_of_dgps_data_seconds IS NULL) = (age_of_dgps_data_nano IS NULL)
     ),
     CONSTRAINT way_point_document_position UNIQUE (document_id, position),
     CONSTRAINT way_point_route_position UNIQUE (route_id, position),
