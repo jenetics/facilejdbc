@@ -49,6 +49,12 @@ import io.jenetics.facilejdbc.Lifecycle.Value;
 /**
  * A {@code Query} represents an executable piece of SQL text.
  * <p>
+ * SQL statements passed to {@link #of(String)} must come from a trusted source.
+ * Supply external values through named parameters using {@link Param} or
+ * {@link Dctor}. FacileJDBC binds these values through JDBC prepared statements.
+ * For dynamic SQL identifiers, keywords and other structural elements, the
+ * application must choose from a fixed set of trusted alternatives.
+ * <p>
  * <b>Select query</b>
  * {@snippet lang="java":
  * private static final Query SELECT = Query.of("""

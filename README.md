@@ -55,6 +55,12 @@ final Query query = Query.of("SELECT 1");
 final boolean result = query.execute(conn)
 ```
 
+Pass only trusted SQL to `Query.of(String)`. Supply external values through named
+parameters using `Param` or `Dctor`. FacileJDBC binds these values through JDBC
+prepared statements. If the SQL structure varies, choose identifiers and keywords
+from a fixed set of trusted alternatives. For example, map a user's sort choice
+to a column name and an `ASC` or `DESC` keyword defined by your application.
+
 The `execute` method returns a `boolean` value as specified in the [`PreparedStatement.execute()`](https://docs.oracle.com/en/java/javase/11/docs/api/java.sql/java/sql/PreparedStatement.html#execute()) method. The [Javadoc](https://www.javadoc.io/doc/io.jenetics/facilejdbc) documents the used methods of the `PreparedStatement` for every _execute_ method.
 
 ### Selecting objects
