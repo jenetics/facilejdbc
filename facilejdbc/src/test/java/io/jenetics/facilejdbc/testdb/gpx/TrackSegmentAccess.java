@@ -21,7 +21,6 @@ package io.jenetics.facilejdbc.testdb.gpx;
 
 import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
-import static io.jenetics.facilejdbc.RowParser.int64;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -37,7 +36,7 @@ final class TrackSegmentAccess {
 	}
 
 	private static final Dctor<TrackSegment> DCTOR = Dctor.of(
-		field("extensions", segment -> segment.getExtensions().map(XmlExtensions::encode))
+		field("extensions", TrackSegment::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<TrackSegment> PARSER = (row, _) -> TrackSegment.of(
@@ -45,23 +44,26 @@ final class TrackSegmentAccess {
 		XmlExtensions.decode(row.getString("extensions"))
 	);
 
-	private static final Query INSERT = Query.of("""
+	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
 		INSERT INTO gpx.track_segment(track_id, position, extensions)
-		VALUES (:track_id, :position, CAST(:extensions AS xml))
-		RETURNING id
+		VALUES (:track_id, :position, :extensions)
 		""");
 	private static final Query SELECT = Query.of("""
 		SELECT id, extensions FROM gpx.track_segment
 		WHERE track_id = :id ORDER BY position
 		""");
 
-	static void insertAll(final long trackId, final List<TrackSegment> segments) throws SQLException {
-		final var query = INSERT.on(value("track_id", trackId));
+	static void insertAll(
+		final GpxDialect dialect,
+		final long trackId,
+		final List<TrackSegment> segments
+	) throws SQLException {
+		final var query = INSERT.query(dialect).on(value("track_id", trackId));
 		int position = 0;
 		for (var segment : segments) {
 			final long id = query.on(value("position", position++))
-				.on(segment, DCTOR).as(int64("id").single());
-			WayPointAccess.insert(WayPointAccess.Owner.SEGMENT, id, segment.getPoints());
+				.on(segment, DCTOR).executeInsert().orElseThrow();
+			WayPointAccess.insert(dialect, WayPointAccess.Owner.SEGMENT, id, segment.getPoints());
 		}
 	}
 

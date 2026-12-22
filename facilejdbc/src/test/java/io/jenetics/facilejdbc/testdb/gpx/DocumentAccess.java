@@ -21,7 +21,6 @@ package io.jenetics.facilejdbc.testdb.gpx;
 
 import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
-import static io.jenetics.facilejdbc.RowParser.int64;
 
 import java.sql.SQLException;
 import java.util.Optional;
@@ -39,7 +38,7 @@ final class DocumentAccess {
 	private static final Dctor<GPX> DCTOR = Dctor.of(
 		field("version", GPX::getVersion),
 		field("creator", GPX::getCreator),
-		field("extensions", gpx -> gpx.getExtensions().map(XmlExtensions::encode))
+		field("extensions", GPX::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<GPX> PARSER = (row, _) -> {
@@ -52,23 +51,22 @@ final class DocumentAccess {
 		);
 	};
 
-	private static final Query INSERT = Query.of("""
+	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
 		INSERT INTO gpx.document(version, creator, extensions)
-		VALUES (:version, :creator, CAST(:extensions AS xml))
-		RETURNING id
+		VALUES (:version, :creator, :extensions)
 		""");
 	private static final Query SELECT = Query.of("""
 		SELECT id, version, creator, extensions FROM gpx.document WHERE id = :id
 		""");
 
-	static long insert(final GPX gpx) throws SQLException {
-		final long id = INSERT.on(gpx, DCTOR).as(int64("id").single());
+	static long insert(final GpxDialect dialect, final GPX gpx) throws SQLException {
+		final long id = INSERT.query(dialect).on(gpx, DCTOR).executeInsert().orElseThrow();
 		if (gpx.getMetadata().isPresent()) {
-			MetadataAccess.insert(id, gpx.getMetadata().orElseThrow());
+			MetadataAccess.insert(dialect, id, gpx.getMetadata().orElseThrow());
 		}
-		WayPointAccess.insert(WayPointAccess.Owner.DOCUMENT, id, gpx.getWayPoints());
-		RouteAccess.insertAll(id, gpx.getRoutes());
-		TrackAccess.insertAll(id, gpx.getTracks());
+		WayPointAccess.insert(dialect, WayPointAccess.Owner.DOCUMENT, id, gpx.getWayPoints());
+		RouteAccess.insertAll(dialect, id, gpx.getRoutes());
+		TrackAccess.insertAll(dialect, id, gpx.getTracks());
 		return id;
 	}
 

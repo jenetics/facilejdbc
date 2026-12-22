@@ -28,7 +28,7 @@ import io.jenetics.facilejdbc.UncheckedSQLException;
 import io.jenetics.jpx.GPX;
 
 /**
- * Stores a complete JPX document in the PostgreSQL GPX schema. Each operation
+ * Stores a complete JPX document in the PostgreSQL or HSQLDB GPX schema. Each operation
  * owns its transaction and uses one connection for the entire object graph.
  */
 public record GpxRepository(Transactional database) {
@@ -40,7 +40,8 @@ public record GpxRepository(Transactional database) {
 	public long insert(final GPX gpx) throws SQLException {
 		Objects.requireNonNull(gpx);
 		try (var tx = database.open()) {
-			final long id = tx.call(() -> DocumentAccess.insert(gpx));
+			final var dialect = GpxDialect.of(tx.connection());
+			final long id = tx.call(() -> DocumentAccess.insert(dialect, gpx));
 			tx.commit();
 			return id;
 		} catch (UncheckedSQLException error) {

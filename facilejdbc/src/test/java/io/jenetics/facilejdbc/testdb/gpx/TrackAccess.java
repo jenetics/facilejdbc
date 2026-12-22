@@ -21,7 +21,6 @@ package io.jenetics.facilejdbc.testdb.gpx;
 
 import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
-import static io.jenetics.facilejdbc.RowParser.int64;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -44,7 +43,7 @@ final class TrackAccess {
 		field("source", Track::getSource),
 		field("number", track -> track.getNumber().map(UInt::intValue)),
 		field("type", Track::getType),
-		field("extensions", track -> track.getExtensions().map(XmlExtensions::encode))
+		field("extensions", Track::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Track> PARSER = (row, _) -> {
@@ -59,24 +58,27 @@ final class TrackAccess {
 		);
 	};
 
-	private static final Query INSERT = Query.of("""
+	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
 		INSERT INTO gpx.track(document_id, position, name, comment, description, source, number, type, extensions)
-		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, CAST(:extensions AS xml))
-		RETURNING id
+		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, :extensions)
 		""");
 	private static final Query SELECT = Query.of("""
 		SELECT id, name, comment, description, source, number, type, extensions
 		FROM gpx.track WHERE document_id = :id ORDER BY position
 		""");
 
-	static void insertAll(final long documentId, final List<Track> tracks) throws SQLException {
-		final var query = INSERT.on(value("document_id", documentId));
+	static void insertAll(
+		final GpxDialect dialect,
+		final long documentId,
+		final List<Track> tracks
+	) throws SQLException {
+		final var query = INSERT.query(dialect).on(value("document_id", documentId));
 		int position = 0;
 		for (var track : tracks) {
 			final long id = query.on(value("position", position++))
-				.on(track, DCTOR).as(int64("id").single());
+				.on(track, DCTOR).executeInsert().orElseThrow();
 			LinkAccess.insert(LinkAccess.Owner.TRACK, id, track.getLinks());
-			TrackSegmentAccess.insertAll(id, track.getSegments());
+			TrackSegmentAccess.insertAll(dialect, id, track.getSegments());
 		}
 	}
 

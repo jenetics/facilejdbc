@@ -40,7 +40,7 @@ final class MetadataAccess {
 		field("description", Metadata::getDescription),
 		field("time", Metadata::getTime),
 		field("keywords", Metadata::getKeywords),
-		field("extensions", metadata -> metadata.getExtensions().map(XmlExtensions::encode))
+		field("extensions", Metadata::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Metadata> PARSER = (row, _) -> {
@@ -54,17 +54,17 @@ final class MetadataAccess {
 		);
 	};
 
-	private static final Query INSERT = Query.of("""
+	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
 		INSERT INTO gpx.metadata(document_id, name, description, time, keywords, extensions)
-		VALUES (:document_id, :name, :description, :time, :keywords, CAST(:extensions AS xml))
+		VALUES (:document_id, :name, :description, :time, :keywords, :extensions)
 		""");
 	private static final Query SELECT = Query.of("""
 		SELECT document_id, name, description, time, keywords, extensions
 		FROM gpx.metadata WHERE document_id = :id
 		""");
 
-	static void insert(final long id, final Metadata metadata) throws SQLException {
-		INSERT.on(value("document_id", id)).on(metadata, DCTOR).executeUpdate();
+	static void insert(final GpxDialect dialect, final long id, final Metadata metadata) throws SQLException {
+		INSERT.query(dialect).on(value("document_id", id)).on(metadata, DCTOR).executeUpdate();
 		if (metadata.getAuthor().isPresent()) {
 			PersonAccess.insert(id, metadata.getAuthor().orElseThrow());
 		}

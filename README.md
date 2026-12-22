@@ -595,22 +595,22 @@ Binding supplies context only: `call` and `run` do not commit, close or alter ro
 
 Implicit Query execution is restricted to the scope's opening thread. Ordinary executor tasks and newly started threads do not inherit this binding, and inherited bindings do not bypass scope ownership checks. Parallel stream callbacks should process detached values and must not issue implicit queries on the owning connection.
 
-### PostgreSQL GPX repository example
+### GPX repository example
 
 The [GPX repository example](facilejdbc/src/test/java/io/jenetics/facilejdbc/testdb/gpx/GpxRepository.java)
 stores and loads [JPX](https://github.com/jenetics/jpx) documents with a `TxScope`
-per operation. Each table in the [GPX schema](facilejdbc/src/test/resources/gpx-psql.sql)
-has an `Access` class whose `Dctor` and `RowParser` map the JPX objects directly.
+per operation. Each table in the [HSQLDB schema](facilejdbc/src/test/resources/gpx-hsqldb.sql)
+and [PostgreSQL schema](facilejdbc/src/test/resources/gpx-psql.sql) has an
+`Access` class whose `Dctor` and `RowParser` map the JPX objects directly.
 
-To run the GPX 1.0 and 1.1 round trips, point the tests at a fresh PostgreSQL
-test database. The test creates the `gpx` schema and inserts fixture data.
+The GPX 1.0 and 1.1 round trips run against in-memory HSQLDB by default. To run
+the same tests on PostgreSQL as well, point them at a fresh test database. The
+test creates the `gpx` schema and inserts fixture data.
 
 ```sh
 GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
   ./gradlew :facilejdbc:test --tests '*GpxRepositoryTest'
 ```
-
-The PostgreSQL tests are skipped when `GPX_TEST_JDBC_URL` is unset.
 
 ## Release notes
 

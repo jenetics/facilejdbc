@@ -26,13 +26,16 @@ import static io.jenetics.facilejdbc.Param.value;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.testng.Assert;
-import org.testng.SkipException;
+import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -40,35 +43,61 @@ import org.testng.annotations.Test;
 import io.jenetics.facilejdbc.Query;
 import io.jenetics.facilejdbc.RowParser;
 import io.jenetics.facilejdbc.Transactional;
+import io.jenetics.facilejdbc.util.Queries;
 import io.jenetics.jpx.GPX;
 import io.jenetics.jpx.Link;
 import io.jenetics.jpx.Route;
 
 public class GpxRepositoryTest {
 
-	private Transactional database;
-	private GpxRepository repository;
+	private final List<Database> databases = new ArrayList<>();
+	private Connection hsqldbAnchor;
+
+	private record Database(String name, Transactional source) {
+		@Override
+		public String toString() {
+			return name;
+		}
+	}
 
 	@BeforeClass
 	public void setup() throws IOException, SQLException {
-		final String url = System.getenv("GPX_TEST_JDBC_URL");
-		if (url == null || url.isBlank()) {
-			throw new SkipException("Set GPX_TEST_JDBC_URL to an empty PostgreSQL test database.");
+		final String hsqldbUrl = "jdbc:hsqldb:mem:gpx_" + UUID.randomUUID() + ";shutdown=true";
+		final Transactional hsqldb = () -> DriverManager.getConnection(hsqldbUrl, "SA", "");
+		hsqldbAnchor = hsqldb.connection();
+		try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-hsqldb.sql"))) {
+			for (var query : Queries.read(sql)) {
+				query.execute(hsqldbAnchor);
+			}
 		}
-		database = () -> DriverManager.getConnection(url);
-		repository = new GpxRepository(database);
+		databases.add(new Database("HSQLDB", hsqldb));
 
-		// The schema script owns its DDL transaction.
-		try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-psql.sql"));
-			var connection = database.connection();
-			var statement = connection.createStatement())
-		{
-			statement.execute(new String(sql.readAllBytes(), UTF_8));
+		final String postgresUrl = System.getenv("GPX_TEST_JDBC_URL");
+		if (postgresUrl != null && !postgresUrl.isBlank()) {
+			final Transactional postgres = () -> DriverManager.getConnection(postgresUrl);
+			// The PostgreSQL schema script owns its DDL transaction.
+			try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-psql.sql"));
+				var connection = postgres.connection();
+				var statement = connection.createStatement())
+			{
+				statement.execute(new String(sql.readAllBytes(), UTF_8));
+			}
+			databases.add(new Database("PostgreSQL", postgres));
+		}
+	}
+
+	@AfterClass(alwaysRun = true)
+	public void closeHsqldb() throws SQLException {
+		if (hsqldbAnchor != null) {
+			hsqldbAnchor.close();
 		}
 	}
 
 	@Test(dataProvider = "documents")
-	public void roundTrip(final GPX.Version version, final String xml) throws Exception {
+	public void roundTrip(final Database database, final GPX.Version version, final String xml)
+		throws IOException, SQLException
+	{
+		final var repository = new GpxRepository(database.source());
 		final GPX expected = GPX.Reader.of(version, GPX.Reader.Mode.STRICT)
 			.read(new ByteArrayInputStream(xml.getBytes(UTF_8)));
 
@@ -95,7 +124,22 @@ public class GpxRepositoryTest {
 	}
 
 	@DataProvider
+	public Object[][] databases() {
+		return databases.stream().map(database -> new Object[]{database}).toArray(Object[][]::new);
+	}
+
+	@DataProvider
 	public Object[][] documents() {
+		final var cases = new ArrayList<Object[]>();
+		for (var database : databases) {
+			for (var document : xmlDocuments()) {
+				cases.add(new Object[]{database, document[0], document[1]});
+			}
+		}
+		return cases.toArray(Object[][]::new);
+	}
+
+	private static Object[][] xmlDocuments() {
 		return new Object[][] {
 			{GPX.Version.V10, """
 				<gpx version="1.0" creator="GPX 1.0 test"
@@ -173,26 +217,40 @@ public class GpxRepositoryTest {
 		};
 	}
 
-	@Test
-	public void missingDocumentAndEmptyCollections() throws SQLException {
+	@Test(dataProvider = "databases")
+	public void missingDocumentAndEmptyCollections(final Database database) throws SQLException {
+		final var repository = new GpxRepository(database.source());
 		assertThat(repository.findById(-1)).isEmpty();
 		final GPX empty = GPX.builder(GPX.Version.V11, "Empty document").build();
 		assertThat(repository.findById(repository.insert(empty))).contains(empty);
 	}
 
-	@Test
-	public void rollsBackWhenAChildInsertFails() throws SQLException {
+	@Test(dataProvider = "databases")
+	public void rollsBackWhenAChildInsertFails(final Database database) throws SQLException {
+		final var repository = new GpxRepository(database.source());
 		final String creator = UUID.randomUUID().toString();
 		final GPX gpx = GPX.builder(GPX.Version.V11, creator)
-			.addRoute(Route.builder()
-				.addLink(Link.of("https://example.org/route", "invalid\0text", null))
-				.build())
+			.addRoute(Route.builder().addLink(Link.of("https://example.org/rejected")).build())
 			.build();
 
-		// PostgreSQL text rejects NUL after the document and route rows were inserted.
-		final var error = Assert.expectThrows(SQLException.class, () -> repository.insert(gpx));
-		assertThat(error.getSQLState()).isEqualTo("22021");
-		try (var tx = database.open()) {
+		// Reject the link after the document and route rows have been inserted.
+		try (var connection = database.source().connection();
+			var statement = connection.createStatement())
+		{
+			statement.execute("""
+				ALTER TABLE gpx.link ADD CONSTRAINT gpx_test_link
+				CHECK (href <> 'https://example.org/rejected')
+				""");
+			try {
+				final var error = Assert.expectThrows(SQLException.class, () -> repository.insert(gpx));
+				assertThat(error.getSQLState()).startsWith("23");
+				assertThat(error.getMessage()).containsIgnoringCase("gpx_test_link");
+			} finally {
+				statement.execute("ALTER TABLE gpx.link DROP CONSTRAINT gpx_test_link");
+			}
+		}
+
+		try (var tx = database.source().open()) {
 			final long documents = tx.call(() -> Query.of("""
 				SELECT count(*) FROM gpx.document WHERE creator = :creator
 				""").on(value("creator", creator)).as(RowParser.int64(1).single()));

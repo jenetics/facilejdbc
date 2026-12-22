@@ -21,7 +21,6 @@ package io.jenetics.facilejdbc.testdb.gpx;
 
 import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
-import static io.jenetics.facilejdbc.RowParser.int64;
 
 import java.sql.SQLException;
 import java.time.Duration;
@@ -69,7 +68,7 @@ final class WayPointAccess {
 		field("age_of_dgps_data_nano", point -> point.getAgeOfGPSData().map(Duration::getNano)),
 		field("dgps_id", point -> point.getDGPSID().map(DGPSStation::intValue)),
 		field("course", point -> point.getCourse().map(Degrees::doubleValue)),
-		field("extensions", point -> point.getExtensions().map(XmlExtensions::encode))
+		field("extensions", WayPoint::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<WayPoint> PARSER = (row, _) -> {
@@ -116,17 +115,16 @@ final class WayPointAccess {
 		ROUTE("route_id"),
 		SEGMENT("segment_id");
 
-		private final Query insert;
+		private final GpxDialect.Insert insert;
 		private final Query select;
 
 		Owner(final String column) {
-			insert = Query.of("""
+			insert = new GpxDialect.Insert("""
 				INSERT INTO gpx.way_point(%s, %s)
 				VALUES (:owner, :position, :latitude, :longitude, :elevation, :speed, :time,
 					:magnetic_variation, :geoid_height, :name, :comment, :description, :source,
 					:symbol, :type, :fix, :sat, :hdop, :vdop, :pdop, :age_of_dgps_data_seconds,
-					:age_of_dgps_data_nano, :dgps_id, :course, CAST(:extensions AS xml))
-				RETURNING id
+					:age_of_dgps_data_nano, :dgps_id, :course, :extensions)
 				""".formatted(column, COLUMNS));
 			select = Query.of("""
 				SELECT id, %s FROM gpx.way_point WHERE %s = :owner ORDER BY position
@@ -135,14 +133,19 @@ final class WayPointAccess {
 
 	}
 
-	static void insert(final Owner owner, final long id, final List<WayPoint> points)
+	static void insert(
+		final GpxDialect dialect,
+		final Owner owner,
+		final long id,
+		final List<WayPoint> points
+	)
 		throws SQLException
 	{
-		final var query = owner.insert.on(value("owner", id));
+		final var query = owner.insert.query(dialect).on(value("owner", id));
 		int position = 0;
 		for (var point : points) {
 			final long pointId = query.on(value("position", position++))
-				.on(point, DCTOR).as(int64("id").single());
+				.on(point, DCTOR).executeInsert().orElseThrow();
 			LinkAccess.insert(LinkAccess.Owner.WAY_POINT, pointId, point.getLinks());
 		}
 	}

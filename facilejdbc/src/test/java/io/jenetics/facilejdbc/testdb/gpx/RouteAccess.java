@@ -21,7 +21,6 @@ package io.jenetics.facilejdbc.testdb.gpx;
 
 import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
-import static io.jenetics.facilejdbc.RowParser.int64;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -44,7 +43,7 @@ final class RouteAccess {
 		field("source", Route::getSource),
 		field("number", route -> route.getNumber().map(UInt::intValue)),
 		field("type", Route::getType),
-		field("extensions", route -> route.getExtensions().map(XmlExtensions::encode))
+		field("extensions", Route::getExtensions, extensions -> extensions.map(XmlExtensions::encode))
 	);
 
 	private static final RowParser<Route> PARSER = (row, _) -> {
@@ -59,24 +58,27 @@ final class RouteAccess {
 		);
 	};
 
-	private static final Query INSERT = Query.of("""
+	private static final GpxDialect.Insert INSERT = new GpxDialect.Insert("""
 		INSERT INTO gpx.route(document_id, position, name, comment, description, source, number, type, extensions)
-		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, CAST(:extensions AS xml))
-		RETURNING id
+		VALUES (:document_id, :position, :name, :comment, :description, :source, :number, :type, :extensions)
 		""");
 	private static final Query SELECT = Query.of("""
 		SELECT id, name, comment, description, source, number, type, extensions
 		FROM gpx.route WHERE document_id = :id ORDER BY position
 		""");
 
-	static void insertAll(final long documentId, final List<Route> routes) throws SQLException {
-		final var query = INSERT.on(value("document_id", documentId));
+	static void insertAll(
+		final GpxDialect dialect,
+		final long documentId,
+		final List<Route> routes
+	) throws SQLException {
+		final var query = INSERT.query(dialect).on(value("document_id", documentId));
 		int position = 0;
 		for (var route : routes) {
 			final long id = query.on(value("position", position++))
-				.on(route, DCTOR).as(int64("id").single());
+				.on(route, DCTOR).executeInsert().orElseThrow();
 			LinkAccess.insert(LinkAccess.Owner.ROUTE, id, route.getLinks());
-			WayPointAccess.insert(WayPointAccess.Owner.ROUTE, id, route.getPoints());
+			WayPointAccess.insert(dialect, WayPointAccess.Owner.ROUTE, id, route.getPoints());
 		}
 	}
 
