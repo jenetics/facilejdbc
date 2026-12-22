@@ -307,7 +307,12 @@ public final class Query implements Serializable {
 		}
 
 		final var query = new Query(template, values, fetchSize, timeout);
-		values.checkNames(query.sql);
+		if (query.sql == sql) {
+			// The names of the existing bindings have already been checked.
+			values.checkAddedNames(template, sql, this.values);
+		} else {
+			values.checkNames(template, query.sql);
+		}
 		return query;
 	}
 

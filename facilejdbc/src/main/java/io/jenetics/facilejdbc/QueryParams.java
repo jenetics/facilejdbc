@@ -31,6 +31,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 
 /**
@@ -55,9 +56,7 @@ final class QueryParams implements TrackedValues {
 
 		// Merge adjacent named bindings once. Record binders retain their
 		// position relative to the named bindings on either side.
-		final var tail = !bindings.isEmpty() && bindings.getLast() instanceof NamedParams named
-			? named
-			: NamedParams.EMPTY;
+		final var tail = tail();
 		final int end = bindings.size() - (tail == NamedParams.EMPTY ? 0 : 1);
 		final int size = params instanceof Collection<?> c ? c.size() : 1;
 		final var after = tail.merge(it, size);
@@ -78,6 +77,13 @@ final class QueryParams implements TrackedValues {
 		}
 		result.add(after);
 		return new QueryParams(result);
+	}
+
+	// The last binding, if it consists of named parameters.
+	private NamedParams tail() {
+		return !bindings.isEmpty() && bindings.getLast() instanceof NamedParams named
+			? named
+			: NamedParams.EMPTY;
 	}
 
 	@Override
@@ -107,24 +113,62 @@ final class QueryParams implements TrackedValues {
 	 *
 	 * @throws IllegalArgumentException if at least one parameter is unknown
 	 */
-	void checkNames(final Sql expanded) {
-		final var names = expanded.paramNameSet();
+	void checkNames(final Sql template, final Sql expanded) {
 		final var unknown = new HashSet<String>();
 		for (var binding : bindings) {
 			if (binding instanceof NamedParams named) {
 				for (var param : named.params.values()) {
-					if (!isDefined(param, names)) {
+					if (!isDefined(param, template, expanded)) {
 						unknown.add(param.name());
 					}
 				}
 			}
 		}
 		if (!unknown.isEmpty()) {
-			throw Errors.unknownParams(unknown, names);
+			throw Errors.unknownParams(unknown, expanded.paramNameSet());
 		}
 	}
 
-	private static boolean isDefined(final Param param, final Set<String> names) {
+	/**
+	 * Check only the named parameters which have been added to the
+	 * {@code previous} bindings by {@link #on(Iterable)}. The {@code previous}
+	 * bindings must have been checked against the same {@code expanded} query.
+	 *
+	 * @throws IllegalArgumentException if at least one parameter is unknown
+	 */
+	void checkAddedNames(
+		final Sql template,
+		final Sql expanded,
+		final QueryParams previous
+	) {
+		final var checked = previous.tail().params;
+		final var unknown = new HashSet<String>();
+		// Merging copies the added parameters and puts them last.
+		for (var param : tail().params.sequencedValues().reversed()) {
+			if (checked.get(param.name()) == param) {
+				break;
+			}
+			if (!isDefined(param, template, expanded)) {
+				unknown.add(param.name());
+			}
+		}
+		if (!unknown.isEmpty()) {
+			throw Errors.unknownParams(unknown, expanded.paramNameSet());
+		}
+	}
+
+	private static boolean isDefined(
+		final Param param,
+		final Sql template,
+		final Sql expanded
+	) {
+		// Expansion only replaces the names of multi-value parameters. Collecting
+		// the expanded names is expensive and only needed for indexed names.
+		if (template.paramNameSet().contains(param.name())) {
+			return true;
+		}
+
+		final var names = expanded.paramNameSet();
 		return switch (param) {
 			case SingleParam single -> names.contains(single.name());
 			case MultiParam multi -> {
@@ -150,15 +194,18 @@ final class QueryParams implements TrackedValues {
 	}
 
 	private static final class NamedParams implements TrackedValues {
-		private static final NamedParams EMPTY = new NamedParams(Map.of());
+		private static final NamedParams EMPTY = new NamedParams(
+			new LinkedHashMap<>()
+		);
 
-		private final Map<String, Param> params;
+		// The insertion order is the binding order.
+		private final SequencedMap<String, Param> params;
 		private final Params values;
 		private final boolean indexed;
 		private final boolean multi;
 
 		// Take ownership of a fresh map. Published bindings are never mutated.
-		private NamedParams(final Map<String, Param> params) {
+		private NamedParams(final SequencedMap<String, Param> params) {
 			this.params = params;
 			boolean hasIndexed = false;
 			boolean hasMulti = false;
@@ -204,7 +251,7 @@ final class QueryParams implements TrackedValues {
 		}
 
 		NamedParams without(final Set<String> names) {
-			Map<String, Param> remaining = null;
+			SequencedMap<String, Param> remaining = null;
 			for (var name : params.keySet()) {
 				if (replaced(name, names)) {
 					if (remaining == null) {

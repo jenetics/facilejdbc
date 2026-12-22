@@ -69,6 +69,38 @@ public class ParamNamesTest {
 	}
 
 	@Test
+	public void unknownNamesAreRejectedInChainedBindings() {
+		final var partial = new Partial(1);
+		final var queries = List.of(
+			INSERT.on(value("id", 1)),
+			INSERT.on(value("id", 1)).on(value("label", "a")),
+			INSERT.on(value("id", 1)).on(partial),
+			INSERT.on(value("id", 1)).on(partial).on(value("label", "a"))
+		);
+		for (var query : queries) {
+			// Unknown names are found at every position, also next to
+			// rebound and duplicate names and in one-shot iterables.
+			final var params = List.<Param>of(
+				value("x", 1), value("id", 2), value("y", 3),
+				value("id", 4), value("label", "b"), value("x", 5)
+			);
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.on(
+					(Iterable<Param>)params.stream()::iterator
+				))
+				.withMessageContaining("Unknown query parameters: [x, y]");
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.on(value("x", 1), value("id", 2)))
+				.withMessageContaining("[x]");
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.on(Param.values("x", 1, 2)))
+				.withMessageContaining("[x]");
+			assertThat(query.on(value("label", "b")).on(value("id", 2)).sql())
+				.isEqualTo(INSERT.sql());
+		}
+	}
+
+	@Test
 	public void expandedNamesFollowTheCurrentValueList() {
 		final var query = Query.of("SELECT 1 WHERE 1 IN(:ids)")
 			.on(Param.values("ids", 1, 2));
@@ -81,6 +113,30 @@ public class ParamNamesTest {
 		// The element binding is discarded with the replaced value list.
 		assertThat(query.on(value("ids[1]", 7)).on(value("ids", 1)).sql())
 			.isEqualTo("SELECT 1 WHERE 1 IN(?)");
+	}
+
+	@Test
+	public void unknownNamesAreRejectedNextToValueLists() {
+		final var template = Query.of("SELECT 1 WHERE 1 IN(:ids) AND 2 = :id");
+		final var query = template.on(Param.values("ids", 1, 2));
+
+		assertThatExceptionOfType(IllegalArgumentException.class)
+			.isThrownBy(() -> template.on(
+				Param.values("ids", 1, 2), value("x", 1), Param.values("y", 1)
+			))
+			.withMessageContaining("Unknown query parameters: [x, y]")
+			.withMessageContaining("[id, ids[0], ids[1]]");
+		assertThatExceptionOfType(IllegalArgumentException.class)
+			.isThrownBy(() -> query.on(value("id", 1)).on(value("x", 1)))
+			.withMessageContaining("[x]");
+
+		// Elements of a value list can be lists themselves.
+		final var nested = query.on(Param.values("ids[1]", 3, 4));
+		assertThat(nested.on(value("id", 1)).on(value("ids[1][1]", 5)).sql())
+			.isEqualTo("SELECT 1 WHERE 1 IN(?,?,?) AND 2 = ?");
+		assertThatExceptionOfType(IllegalArgumentException.class)
+			.isThrownBy(() -> nested.on(value("ids[1][2]", 5)))
+			.withMessageContaining("[ids[1][2]]");
 	}
 
 	@FunctionalInterface
