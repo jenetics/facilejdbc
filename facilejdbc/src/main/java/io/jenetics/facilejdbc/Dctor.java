@@ -158,7 +158,7 @@ public interface Dctor<T> {
 			.collect(toMap(
 				Field::name,
 				f -> f,
-				(a, b) -> {
+				(a, _) -> {
 					throw new IllegalArgumentException(
 						"Duplicate field detected: %s".formatted(a.name())
 					);
@@ -315,7 +315,7 @@ public interface Dctor<T> {
 		final SqlFunction<? super T, ? extends U> value,
 		final Function<? super U, ? extends V> mapper
 	) {
-		return field(name, (record, conn) -> value.apply(record), mapper);
+		return field(name, (record, _) -> value.apply(record), mapper);
 	}
 
 	/**
@@ -349,7 +349,7 @@ public interface Dctor<T> {
 	 * @throws NullPointerException if the {@code name} is {@code null}
 	 */
 	static <T> Field<T> fieldValue(final String name, final Object value) {
-		return field(name, (record, conn) -> value);
+		return field(name, (_, _) -> value);
 	}
 
 }
