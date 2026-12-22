@@ -84,7 +84,9 @@ final class TrackSegmentAccess {
 	}
 
 	static List<TrackSegment> select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.list());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.list());
 	}
 
 }

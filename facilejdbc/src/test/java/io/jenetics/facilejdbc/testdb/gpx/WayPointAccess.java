@@ -207,7 +207,9 @@ final class WayPointAccess {
 	}
 
 	static List<WayPoint> select(final Owner owner, final long id) throws SQLException {
-		return owner.select.on(value("owner", id)).as(PARSER.list());
+		return owner.select
+			.on(value("owner", id))
+			.as(PARSER.list());
 	}
 
 }

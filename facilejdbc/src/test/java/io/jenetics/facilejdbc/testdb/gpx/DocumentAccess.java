@@ -23,11 +23,15 @@ import static io.jenetics.facilejdbc.Dctor.field;
 import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import io.jenetics.facilejdbc.Dctor;
 import io.jenetics.facilejdbc.Query;
 import io.jenetics.facilejdbc.RowParser;
+import io.jenetics.facilejdbc.Stored;
 import io.jenetics.jpx.GPX;
 
 final class DocumentAccess {
@@ -62,23 +66,60 @@ final class DocumentAccess {
 	private static final Query
 		INSERT =
 		Query.of("""
-			INSERT INTO gpx.document(version, creator, extensions)
-			VALUES (:version, :creator, :extensions)
+			INSERT INTO gpx.document(version, creator, name, time, extensions)
+			VALUES (:version, :creator, :name, :time, :extensions)
 			"""
 		);
 
 	private static final Query
+		DELETE_BY_ID =
+		Query.of("DELETE FROM gpx.document WHERE id = :id");
+
+	private static final String
 		SELECT =
-		Query.of("""
-			SELECT id, version, creator, extensions
-			FROM gpx.document
-			WHERE id = :id
+		"""
+		SELECT id, version, creator, extensions
+		FROM gpx.document
+		""";
+
+	private static final Query
+		BY_ID =
+		Query.of(SELECT + "WHERE id = :id");
+
+	private static final Query
+		BY_NAME =
+		Query.of(SELECT + """
+			WHERE name LIKE :pattern ESCAPE '!'
+			ORDER BY id
+			"""
+		);
+
+	private static final Query
+		BY_TIME =
+		Query.of(SELECT + """
+			WHERE time = :time
+			ORDER BY id
+			"""
+		);
+
+	private static final Query
+		BY_TIME_RANGE =
+		Query.of(SELECT + """
+			WHERE time >= :from AND time < :to
+			ORDER BY time, id
 			"""
 		);
 
 	static long insert(final GPX gpx) throws SQLException {
+		return insert(gpx, null, null);
+	}
+
+	static long insert(final GPX gpx, final String name, final Instant time)
+		throws SQLException
+	{
 		final long id = INSERT
 			.on(gpx, DCTOR)
+			.on(value("name", name), value("time", time))
 			.executeInsert()
 			.orElseThrow();
 
@@ -91,10 +132,48 @@ final class DocumentAccess {
 		return id;
 	}
 
-	static Optional<GPX> findById(final long id) throws SQLException {
-		return SELECT
+	static boolean deleteById(final long id) throws SQLException {
+		return DELETE_BY_ID
 			.on(value("id", id))
-			.as(PARSER.singleOpt());
+			.executeUpdate() == 1;
+	}
+
+	static Optional<Stored<Long, GPX>> findById(final long id) throws SQLException {
+		return BY_ID
+			.on(value("id", id))
+			.as(PARSER.stored("id").singleOpt());
+	}
+
+	static List<Stored<Long, GPX>> findByName(final String glob) throws SQLException {
+		final String pattern = glob
+			.replace("!", "!!")
+			.replace("%", "!%")
+			.replace("_", "!_")
+			.replace('*', '%')
+			.replace('?', '_');
+
+		return BY_NAME
+			.on(value("pattern", pattern))
+			.as(PARSER.stored("id").list());
+	}
+
+	static List<Stored<Long, GPX>> findByTime(final Instant time) throws SQLException {
+		return BY_TIME
+			.on(value("time", Objects.requireNonNull(time)))
+			.as(PARSER.stored("id").list());
+	}
+
+	static List<Stored<Long, GPX>> findByTimeRange(final Instant from, final Instant to)
+		throws SQLException
+	{
+		if (from.isAfter(to)) {
+			throw new IllegalArgumentException(
+				"Start time must precede or equal end time."
+			);
+		}
+		return BY_TIME_RANGE
+			.on(value("from", from), value("to", to))
+			.as(PARSER.stored("id").list());
 	}
 
 }

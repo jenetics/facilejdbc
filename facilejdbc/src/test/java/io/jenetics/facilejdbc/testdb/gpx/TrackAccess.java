@@ -124,7 +124,9 @@ final class TrackAccess {
 	}
 
 	static List<Track> select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.list());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.list());
 	}
 
 }

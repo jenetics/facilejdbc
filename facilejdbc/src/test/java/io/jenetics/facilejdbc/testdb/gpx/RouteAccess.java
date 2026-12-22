@@ -124,7 +124,9 @@ final class RouteAccess {
 	}
 
 	static List<Route> select(final long id) throws SQLException {
-		return SELECT.on(value("id", id)).as(PARSER.list());
+		return SELECT
+			.on(value("id", id))
+			.as(PARSER.list());
 	}
 
 }

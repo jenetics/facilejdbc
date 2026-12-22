@@ -68,6 +68,8 @@ CREATE TABLE gpx.document (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     version VARCHAR(3) NOT NULL CHECK (version IN ('1.0', '1.1')),
     creator TEXT NOT NULL,
+    name TEXT,
+    time TIMESTAMP WITH TIME ZONE,
     extensions gpx.extensions
 );
 
