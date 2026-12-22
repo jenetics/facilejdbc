@@ -46,7 +46,8 @@ public class ParamValuesTest {
 			stmt.setObject(2, 7);
 		};
 
-		final var composed = ParamValues.EMPTY.andThen(values).andThen(ParamValues.EMPTY);
+		final var composed = ParamValues.EMPTY.andThen(values)
+			.andThen(ParamValues.EMPTY);
 		assertThat(calls.get()).isEqualTo(0);
 		composed.set(names, statement);
 		assertThat(calls.get()).isEqualTo(1);
@@ -59,11 +60,14 @@ public class ParamValuesTest {
 		final var replacement = new AtomicInteger(2);
 		final ParamValues first = (params, stmt) -> {
 			order.add("first");
-			new Params(List.of(Param.value("id", 1), Param.value("tag", "base"))).set(params, stmt);
+			new Params(
+				List.of(Param.value("id", 1), Param.value("tag", "base"))
+			).set(params, stmt);
 		};
 		final ParamValues after = (params, stmt) -> {
 			order.add("after");
-			new Params(List.of(Param.value("id", replacement.get()))).set(params, stmt);
+			new Params(List.of(Param.value("id", replacement.get())))
+				.set(params, stmt);
 		};
 		final var composed = first.andThen(after);
 		assertThat(order).isEmpty();
@@ -74,7 +78,8 @@ public class ParamValuesTest {
 		replacement.set(3);
 		composed.set(names, statement);
 		assertThat(statement.data).isEqualTo(Map.of(1, 3, 2, "base", 3, 3));
-		assertThat(order).isEqualTo(List.of("first", "after", "first", "after"));
+		assertThat(order)
+			.isEqualTo(List.of("first", "after", "first", "after"));
 	}
 
 	@Test
@@ -83,8 +88,8 @@ public class ParamValuesTest {
 		final var afterCalls = new AtomicInteger();
 		final ParamValues first = (_, _) -> { throw failure; };
 		final ParamValues after = (_, _) -> afterCalls.incrementAndGet();
-		assertThatThrownBy(() -> first.andThen(after).set(List.of("id"), new MockPreparedStatement()))
-			.isSameAs(failure);
+		assertThatThrownBy(() -> first.andThen(after)
+			.set(List.of("id"), new MockPreparedStatement())).isSameAs(failure);
 		assertThat(afterCalls.get()).isEqualTo(0);
 	}
 
@@ -93,11 +98,18 @@ public class ParamValuesTest {
 		final List<String> order = new ArrayList<>();
 		final var failure = new SQLException("Second binder failed");
 		final var statement = new MockPreparedStatement();
-		final ParamValues first = (_, stmt) -> { order.add("first"); stmt.setObject(1, 7); };
-		final ParamValues second = (_, _) -> { order.add("second"); throw failure; };
+		final ParamValues first = (_, stmt) -> {
+			order.add("first");
+			stmt.setObject(1, 7);
+		};
+		final ParamValues second = (_, _) -> {
+			order.add("second");
+			throw failure;
+		};
 		final ParamValues third = (_, _) -> order.add("must not run");
-		assertThatThrownBy(() -> first.andThen(second).andThen(third).set(List.of("id"), statement))
-			.isSameAs(failure);
+		assertThatThrownBy(() -> first.andThen(second)
+			.andThen(third)
+			.set(List.of("id"), statement)).isSameAs(failure);
 		assertThat(order).isEqualTo(List.of("first", "second"));
 		assertThat(statement.data).isEqualTo(Map.of(1, 7));
 	}

@@ -49,9 +49,10 @@ import org.testng.annotations.Test;
 public class CSVTest {
 
 	@Test(dataProvider = "binaryValues")
-	public void byteArraysAndBlobsUseStableBase64(final byte[] bytes, final String field)
-		throws SQLException
-	{
+	public void byteArraysAndBlobsUseStableBase64(
+		final byte[] bytes,
+		final String field
+	) throws SQLException {
 		final var blob = new SerialBlob(bytes);
 		try {
 			final var expected = field + "," + field;
@@ -74,9 +75,10 @@ public class CSVTest {
 	}
 
 	@Test(dataProvider = "clobValues")
-	public void clobsExportEscapedContents(final String text, final String field)
-		throws SQLException
-	{
+	public void clobsExportEscapedContents(
+		final String text,
+		final String field
+	) throws SQLException {
 		final var clob = new SerialClob(text.toCharArray());
 		try {
 			assertThat(CSV.join(List.of(clob))).isEqualTo(field);
@@ -96,17 +98,23 @@ public class CSVTest {
 	}
 
 	@Test
-	public void largeLobValuesAreCompleteAndBase64HasNoLineWrapping() throws SQLException {
+	public void largeLobValuesAreCompleteAndBase64HasNoLineWrapping()
+		throws SQLException
+	{
 		final byte[] bytes = new byte[12000];
 		for (int i = 0; i < bytes.length; i += 3) {
 			bytes[i + 1] = 1;
 			bytes[i + 2] = (byte)255;
 		}
 		final var blob = new SerialBlob(bytes);
-		final var clob = new SerialClob("α,\"🐈\"\r\n".repeat(2000).toCharArray());
+		final var clob = new SerialClob(
+			"α,\"🐈\"\r\n".repeat(2000).toCharArray()
+		);
 		try {
-			assertThat(CSV.join(new Object[]{blob})).isEqualTo("\"" + "AAH/".repeat(4000) + "\"");
-			assertThat(CSV.join(new Object[]{clob})).isEqualTo("\"" + "α,\"\"🐈\"\"\r\n".repeat(2000) + "\"");
+			assertThat(CSV.join(new Object[]{blob}))
+				.isEqualTo("\"" + "AAH/".repeat(4000) + "\"");
+			assertThat(CSV.join(new Object[]{clob}))
+				.isEqualTo("\"" + "α,\"\"🐈\"\"\r\n".repeat(2000) + "\"");
 		} finally {
 			blob.free();
 			clob.free();
@@ -125,11 +133,16 @@ public class CSVTest {
 			       CAST(:text AS CLOB(100)) AS clob_value
 			FROM (VALUES(0))
 			""").on(Param.value("binary", bytes), Param.value("text", text));
-		final var expected = "\"BINARY_VALUE\",\"BLOB_VALUE\",\"CLOB_VALUE\"\r\n" + expectedRow + "\r\n";
+		final var expected =
+			"\"BINARY_VALUE\",\"BLOB_VALUE\",\"CLOB_VALUE\"\r\n" + expectedRow +
+				"\r\n";
 		try (var conn = connection()) {
-			assertThat(query.as(ResultSetParser.csv(), conn)).isEqualTo(expected);
-			assertThat(query.as(ResultSetParser.csv(), conn)).isEqualTo(expected);
-			assertThat(query.as(RowParser.csvLine().single(), conn)).isEqualTo(expectedRow);
+			assertThat(query.as(ResultSetParser.csv(), conn))
+				.isEqualTo(expected);
+			assertThat(query.as(ResultSetParser.csv(), conn))
+				.isEqualTo(expected);
+			assertThat(query.as(RowParser.csvLine().single(), conn))
+				.isEqualTo(expectedRow);
 		}
 	}
 
@@ -144,10 +157,14 @@ public class CSVTest {
 	}
 
 	@Test
-	public void formatterClosesOpenedStreamsAndSupportsNclob() throws SQLException {
+	public void formatterClosesOpenedStreamsAndSupportsNclob()
+		throws SQLException
+	{
 		final var binaryClosed = new AtomicInteger();
 		final var textClosed = new AtomicInteger();
-		final var binary = new ByteArrayInputStream(new byte[]{0, 1, (byte)255}) {
+		final var binary = new ByteArrayInputStream(new byte[]{
+			0, 1, (byte)255
+		}) {
 			@Override public void close() throws IOException {
 				binaryClosed.incrementAndGet();
 				super.close();
@@ -161,7 +178,8 @@ public class CSVTest {
 		};
 		final var blob = lob(Blob.class, "getBinaryStream", binary);
 		final var nclob = lob(NClob.class, "getCharacterStream", text);
-		assertThat(CSV.join(new Object[]{blob, nclob})).isEqualTo("\"AAH/\",\"Grüße 🐈\"");
+		assertThat(CSV.join(new Object[]{blob, nclob}))
+			.isEqualTo("\"AAH/\",\"Grüße 🐈\"");
 		assertThat(binaryClosed.get()).isEqualTo(1);
 		assertThat(textClosed.get()).isEqualTo(1);
 	}
@@ -174,21 +192,38 @@ public class CSVTest {
 		final Object value;
 		if (binary) {
 			final var stream = new InputStream() {
-				@Override public int read() throws IOException { throw readFailure; }
-				@Override public void close() throws IOException { closed.incrementAndGet(); throw closeFailure; }
+				@Override
+				public int read() throws IOException {
+					throw readFailure;
+				}
+				@Override
+				public void close() throws IOException {
+					closed.incrementAndGet();
+					throw closeFailure;
+				}
 			};
 			value = lob(Blob.class, "getBinaryStream", stream);
 		} else {
 			final var reader = new Reader() {
-				@Override public int read(char[] chars, int offset, int length) throws IOException { throw readFailure; }
-				@Override public void close() throws IOException { closed.incrementAndGet(); throw closeFailure; }
+				@Override
+				public int read(char[] chars, int offset, int length)
+					throws IOException
+				{
+					throw readFailure;
+				}
+				@Override
+				public void close() throws IOException {
+					closed.incrementAndGet();
+					throw closeFailure;
+				}
 			};
 			value = lob(Clob.class, "getCharacterStream", reader);
 		}
 		final var thrown = catchThrowableOfType(SQLException.class,
 			() -> CSV.join(new Object[]{value}));
 		assertThat(thrown.getCause()).isSameAs(readFailure);
-		assertThat(readFailure.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(readFailure.getSuppressed())
+			.isEqualTo(new Throwable[]{closeFailure});
 		assertThat(closed.get()).isEqualTo(1);
 	}
 
@@ -205,15 +240,28 @@ public class CSVTest {
 		final var value = lob(type, getter, failure);
 		try (var conn = connection()) {
 			final var query = Query.of("VALUES(CAST(NULL AS BLOB(1)))");
-			final var thrown = catchThrowableOfType(SQLException.class, () -> query.as((rs, c) -> {
-				final var wrapped = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-					new Class<?>[]{ResultSet.class}, (_, method, args) -> {
-						if (method.getName().equals("getObject")) return value;
-						try { return method.invoke(rs, args); }
-						catch (InvocationTargetException error) { throw error.getCause(); }
-					});
-				return parser.parse(wrapped, c);
-			}, conn));
+			final var thrown = catchThrowableOfType(
+				SQLException.class,
+				() -> query.as(
+					(rs, c) -> {
+						final var wrapped = (ResultSet)Proxy.newProxyInstance(
+							ResultSet.class.getClassLoader(),
+							new Class<?>[]{ResultSet.class},
+							(_, method, args) -> {
+								if (method.getName().equals("getObject"))
+									return value;
+								try {
+									return method.invoke(rs, args);
+								} catch (InvocationTargetException error) {
+									throw error.getCause();
+								}
+							}
+						);
+						return parser.parse(wrapped, c);
+					},
+					conn
+				)
+			);
 			assertThat((Throwable)thrown).isSameAs(failure);
 		}
 	}
@@ -226,20 +274,32 @@ public class CSVTest {
 		};
 	}
 
-	private static <T> T lob(final Class<T> type, final String getter, final Object source) {
-		return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
-			(_, method, _) -> {
-				if (!method.getName().equals(getter)) {
-					throw new AssertionError("Unexpected LOB call: " + method);
+	private static <T> T lob(
+		final Class<T> type,
+		final String getter,
+		final Object source
+	) {
+		return type.cast(
+			Proxy.newProxyInstance(
+				type.getClassLoader(),
+				new Class<?>[]{type},
+				(_, method, _) -> {
+					if (!method.getName().equals(getter)) {
+						throw new AssertionError(
+							"Unexpected LOB call: " + method
+						);
+					}
+					if (source instanceof SQLException failure) throw failure;
+					return source;
 				}
-				if (source instanceof SQLException failure) throw failure;
-				return source;
-			}));
+			)
+		);
 	}
 
 	private static Connection connection() throws SQLException {
 		return DriverManager.getConnection(
-			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", "");
+			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""
+		);
 	}
 
 }

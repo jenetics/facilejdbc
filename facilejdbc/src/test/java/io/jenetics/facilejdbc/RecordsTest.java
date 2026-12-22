@@ -108,11 +108,19 @@ public class RecordsTest {
 	}
 
 	@Test
-	public void defaultDeconstructorIsSharedAndCustomMappingsStayLocal() throws SQLException {
+	public void defaultDeconstructorIsSharedAndCustomMappingsStayLocal()
+		throws SQLException
+	{
 		final var standard = Records.dctor(Book.class);
-		final Dctor<Book> custom = Dctor.of(Book.class, field("pages", book -> book.pages()*2));
-		final var renamed = Records.dctor(Book.class, component -> component.getName());
-		final var other = new Book("Other", "Author", "123", 17, LocalDate.of(2026, 1, 2));
+		final Dctor<Book> custom = Dctor.of(
+			Book.class, field("pages", book -> book.pages()*2)
+		);
+		final var renamed = Records.dctor(
+			Book.class, component -> component.getName()
+		);
+		final var other = new Book(
+			"Other", "Author", "123", 17, LocalDate.of(2026, 1, 2)
+		);
 		final var stmt = new MockPreparedStatement();
 
 		custom.unapply(BOOK, null).set(List.of("pages"), stmt);
@@ -121,7 +129,8 @@ public class RecordsTest {
 		assertThat(stmt.get(1)).isEqualTo(BOOK.publishedAt());
 
 		assertThat(Dctor.of(Book.class)).isSameAs(standard);
-		standard.unapply(other, null).set(List.of("pages", "published_at"), stmt);
+		standard.unapply(other, null)
+			.set(List.of("pages", "published_at"), stmt);
 		assertThat(stmt.get(1)).isEqualTo(other.pages());
 		assertThat(stmt.get(2)).isEqualTo(other.publishedAt());
 	}

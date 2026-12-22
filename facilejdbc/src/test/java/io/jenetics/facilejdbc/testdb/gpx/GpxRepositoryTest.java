@@ -66,10 +66,17 @@ public class GpxRepositoryTest {
 
 	@BeforeClass
 	public void setup() throws IOException, SQLException {
-		final String hsqldbUrl = "jdbc:hsqldb:mem:gpx_" + UUID.randomUUID() + ";shutdown=true";
-		final Transactional hsqldb = () -> DriverManager.getConnection(hsqldbUrl, "SA", "");
+		final String hsqldbUrl = "jdbc:hsqldb:mem:gpx_" + UUID.randomUUID() +
+			";shutdown=true";
+		final Transactional hsqldb = () -> DriverManager.getConnection(
+			hsqldbUrl, "SA", ""
+		);
 		hsqldbAnchor = hsqldb.connection();
-		try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-hsqldb.sql"))) {
+		try (
+			var sql = requireNonNull(
+				getClass().getResourceAsStream("/gpx-hsqldb.sql")
+			)
+		) {
 			for (var query : Queries.read(sql)) {
 				query.execute(hsqldbAnchor);
 			}
@@ -78,12 +85,17 @@ public class GpxRepositoryTest {
 
 		final String postgresUrl = System.getenv("GPX_TEST_JDBC_URL");
 		if (postgresUrl != null && !postgresUrl.isBlank()) {
-			final Transactional postgres = () -> DriverManager.getConnection(postgresUrl);
+			final Transactional postgres = () -> DriverManager.getConnection(
+				postgresUrl
+			);
 			// The PostgreSQL schema script owns its DDL transaction.
-			try (var sql = requireNonNull(getClass().getResourceAsStream("/gpx-psql.sql"));
+			try (
+				var sql = requireNonNull(
+					getClass().getResourceAsStream("/gpx-psql.sql")
+				);
 				var connection = postgres.connection();
-				var statement = connection.createStatement())
-			{
+				var statement = connection.createStatement()
+			) {
 				statement.execute(new String(sql.readAllBytes(), UTF_8));
 			}
 			databases.add(new Database("PostgreSQL", postgres));
@@ -98,23 +110,31 @@ public class GpxRepositoryTest {
 	}
 
 	@Test(dataProvider = "documents")
-	public void roundTrip(final Database database, final GPX.Version version, final String xml)
-		throws IOException, SQLException
-	{
+	public void roundTrip(
+		final Database database,
+		final GPX.Version version,
+		final String xml
+	) throws IOException, SQLException {
 		final var repository = new GpxRepository(database.source());
 		final GPX expected = GPX.Reader.of(version, GPX.Reader.Mode.STRICT)
 			.read(new ByteArrayInputStream(xml.getBytes(UTF_8)));
 
 		final String name = "Tour " + version.getValue() + ".gpx";
 		final Instant time = Instant.parse("2026-03-04T05:06:07.123456Z");
-		final Stored<Long, GPX> stored = repository.insert(expected, name, time);
+		final Stored<Long, GPX> stored = repository.insert(
+			expected, name, time
+		);
 		assertThat(stored.value()).isEqualTo(expected);
 		try (var tx = database.source().open()) {
 			final long matches = tx.call(() -> Query.of("""
 				SELECT count(*) FROM gpx.document
 				WHERE id = :id AND name = :name AND time = :time
 				""")
-				.on(value("id", stored.id()), value("name", name), value("time", time))
+				.on(
+					value("id", stored.id()),
+					value("name", name),
+					value("time", time)
+				)
 				.as(RowParser.int64(1).single()));
 			assertThat(matches).isOne();
 		}
@@ -131,10 +151,16 @@ public class GpxRepositoryTest {
 				: Instant.parse("2025-01-02T03:04:06.123456Z")
 		);
 		if (version == GPX.Version.V10) {
-			final var point = actual.getTracks().getFirst().getSegments().getFirst()
-				.getPoints().getFirst();
-			assertThat(point.getCourse().orElseThrow().doubleValue()).isEqualTo(123.5);
-			assertThat(point.getSpeed().orElseThrow().doubleValue()).isEqualTo(3.75);
+			final var point = actual.getTracks()
+				.getFirst()
+				.getSegments()
+				.getFirst()
+				.getPoints()
+				.getFirst();
+			assertThat(point.getCourse().orElseThrow().doubleValue())
+				.isEqualTo(123.5);
+			assertThat(point.getSpeed().orElseThrow().doubleValue())
+				.isEqualTo(3.75);
 		}
 		// JPX equality omits extensions. The XML comparison includes every
 		// extension that the selected version's writer emits.
@@ -144,7 +170,9 @@ public class GpxRepositoryTest {
 
 	@DataProvider
 	public Object[][] databases() {
-		return databases.stream().map(database -> new Object[]{database}).toArray(Object[][]::new);
+		return databases.stream()
+			.map(database -> new Object[]{database})
+			.toArray(Object[][]::new);
 	}
 
 	@DataProvider
@@ -245,18 +273,27 @@ public class GpxRepositoryTest {
 		final var second = GPX.builder("second").build();
 		final var third = GPX.builder("third").build();
 		final var storedFirst = repository.insert(first, "Trail_1!%.gpx", null);
-		final var storedSecond = repository.insert(second, "Trail_12!%.gpx", null);
+		final var storedSecond = repository.insert(
+			second, "Trail_12!%.gpx", null
+		);
 		final var storedThird = repository.insert(third, "Trail_1!%.gpx", null);
-		repository.insert(GPX.builder("decoy").build(), "TrailX1!extra.gpx", null);
+		repository.insert(
+			GPX.builder("decoy").build(), "TrailX1!extra.gpx", null
+		);
 
-		assertThat(repository.findByName("Trail_?!%.gpx")).containsExactly(storedFirst, storedThird);
-		assertThat(repository.findByName("Trail_1*!%.gpx")).containsExactly(storedFirst, storedSecond, storedThird);
-		assertThat(repository.findByName("Trail_12!%.gpx")).containsExactly(storedSecond);
+		assertThat(repository.findByName("Trail_?!%.gpx"))
+			.containsExactly(storedFirst, storedThird);
+		assertThat(repository.findByName("Trail_1*!%.gpx"))
+			.containsExactly(storedFirst, storedSecond, storedThird);
+		assertThat(repository.findByName("Trail_12!%.gpx"))
+			.containsExactly(storedSecond);
 		assertThat(repository.findByName("Trail_1")).isEmpty();
 	}
 
 	@Test(dataProvider = "databases")
-	public void findByTimeAndRange(final Database database) throws SQLException {
+	public void findByTimeAndRange(final Database database)
+		throws SQLException
+	{
 		final var repository = new GpxRepository(database.source());
 		final var start = Instant.parse("2024-06-07T12:34:56.123456Z");
 		final var middle = start.plusSeconds(1);
@@ -269,10 +306,13 @@ public class GpxRepositoryTest {
 		final var storedThird = repository.insert(third, null, middle);
 		repository.insert(GPX.builder("end").build(), null, end);
 
-		assertThat(repository.findByTime(middle)).containsExactly(storedSecond, storedThird);
+		assertThat(repository.findByTime(middle))
+			.containsExactly(storedSecond, storedThird);
 		assertThat(repository.findByTime(start.plusNanos(1000))).isEmpty();
-		assertThat(repository.findByTimeRange(start, end)).containsExactly(storedFirst, storedSecond, storedThird);
-		assertThat(repository.findByTimeRange(middle, end)).containsExactly(storedSecond, storedThird);
+		assertThat(repository.findByTimeRange(start, end))
+			.containsExactly(storedFirst, storedSecond, storedThird);
+		assertThat(repository.findByTimeRange(middle, end))
+			.containsExactly(storedSecond, storedThird);
 		assertThat(repository.findByTimeRange(start, start)).isEmpty();
 		assertThatExceptionOfType(IllegalArgumentException.class)
 			.isThrownBy(() -> repository.findByTimeRange(end, start));
@@ -299,7 +339,9 @@ public class GpxRepositoryTest {
 		assertThat(repository.findById(retained.id())).contains(retained);
 	}
 
-	private static Map<String, Long> rowCounts(final Database database) throws SQLException {
+	private static Map<String, Long> rowCounts(final Database database)
+		throws SQLException
+	{
 		final var counts = new LinkedHashMap<String, Long>();
 		try (var tx = database.source().open()) {
 			tx.run(() -> {
@@ -307,8 +349,9 @@ public class GpxRepositoryTest {
 					"document", "metadata", "person", "copyright", "bounds",
 					"route", "track", "track_segment", "way_point", "link"
 				)) {
-					final long count = Query.of("SELECT count(*) FROM gpx." + table)
-						.as(RowParser.int64(1).single());
+					final long count = Query.of(
+						"SELECT count(*) FROM gpx." + table
+					).as(RowParser.int64(1).single());
 					counts.put(table, count);
 				}
 			});
@@ -317,22 +360,29 @@ public class GpxRepositoryTest {
 	}
 
 	@Test(dataProvider = "databases")
-	public void missingDocumentAndEmptyCollections(final Database database) throws SQLException {
+	public void missingDocumentAndEmptyCollections(final Database database)
+		throws SQLException
+	{
 		final var repository = new GpxRepository(database.source());
 		assertThat(repository.findById(-1)).isEmpty();
-		final GPX empty = GPX.builder(GPX.Version.V11, "Empty document").build();
+		final GPX empty = GPX.builder(GPX.Version.V11, "Empty document")
+			.build();
 		final var stored = repository.insert(empty);
 		assertThat(stored.value()).isEqualTo(empty);
 		assertThat(repository.findById(stored.id())).contains(stored);
 	}
 
 	@Test(dataProvider = "databases")
-	public void rollsBackWhenAChildInsertFails(final Database database) throws SQLException {
+	public void rollsBackWhenAChildInsertFails(final Database database)
+		throws SQLException
+	{
 		final var repository = new GpxRepository(database.source());
 		final String creator = UUID.randomUUID().toString();
-		final GPX gpx = GPX.builder(GPX.Version.V11, creator)
-			.addRoute(Route.builder().addLink(Link.of("https://example.org/rejected")).build())
-			.build();
+		final GPX gpx = GPX.builder(GPX.Version.V11, creator).addRoute(
+			Route.builder()
+				.addLink(Link.of("https://example.org/rejected"))
+				.build()
+		).build();
 
 		// Reject the link after the document and route rows have been inserted.
 		try (var connection = database.source().connection();
@@ -343,11 +393,16 @@ public class GpxRepositoryTest {
 				CHECK (href <> 'https://example.org/rejected')
 				""");
 			try {
-				final var error = catchThrowableOfType(SQLException.class, () -> repository.insert(gpx));
+				final var error = catchThrowableOfType(
+					SQLException.class, () -> repository.insert(gpx)
+				);
 				assertThat(error.getSQLState()).startsWith("23");
-				assertThat(error.getMessage()).containsIgnoringCase("gpx_test_link");
+				assertThat(error.getMessage())
+					.containsIgnoringCase("gpx_test_link");
 			} finally {
-				statement.execute("ALTER TABLE gpx.link DROP CONSTRAINT gpx_test_link");
+				statement.execute(
+					"ALTER TABLE gpx.link DROP CONSTRAINT gpx_test_link"
+				);
 			}
 		}
 

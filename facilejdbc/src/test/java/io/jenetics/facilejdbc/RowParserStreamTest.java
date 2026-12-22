@@ -39,7 +39,9 @@ import org.testng.annotations.Test;
 
 public class RowParserStreamTest {
 
-	private static final Query SELECT = Query.of("SELECT id FROM sample ORDER BY id");
+	private static final Query SELECT = Query.of(
+		"SELECT id FROM sample ORDER BY id"
+	);
 
 	@Test(dataProvider = "sizes")
 	public void parallelStreamPreservesRowsAndOrder(final int size)
@@ -48,9 +50,9 @@ public class RowParserStreamTest {
 		try (var conn = connection(size);
 			var stream = SELECT.as(RowParser.int32(1).stream(), conn))
 		{
-			assertThat(
-				stream.parallel().map(i -> i*2).toList()
-			).isEqualTo(IntStream.range(0, size).map(i -> i*2).boxed().toList());
+			assertThat(stream.parallel().map(i -> i*2).toList()).isEqualTo(
+				IntStream.range(0, size).map(i -> i*2).boxed().toList()
+			);
 		}
 	}
 
@@ -72,13 +74,16 @@ public class RowParserStreamTest {
 		{
 			assertThat(stream.isParallel()).isFalse();
 			assertThat(parsed.get()).isEqualTo(0);
-			assertThat(stream.findFirst().orElseThrow()).isEqualTo(Integer.valueOf(0));
+			assertThat(stream.findFirst().orElseThrow())
+				.isEqualTo(Integer.valueOf(0));
 			assertThat(parsed.get()).isEqualTo(1);
 		}
 	}
 
 	@Test
-	public void closingParallelStreamReleasesJdbcResources() throws SQLException {
+	public void closingParallelStreamReleasesJdbcResources()
+		throws SQLException
+	{
 		final var resultSet = new AtomicReference<ResultSet>();
 		try (var conn = connection(4096)) {
 			final var stream = SELECT.as((rs, connection) -> {
@@ -88,7 +93,8 @@ public class RowParserStreamTest {
 			final var statement = resultSet.get().getStatement();
 
 			try (stream) {
-				assertThat(stream.parallel().limit(2).toList()).isEqualTo(List.of(0, 1));
+				assertThat(stream.parallel().limit(2).toList())
+					.isEqualTo(List.of(0, 1));
 			}
 
 			assertThat(resultSet.get().isClosed()).isTrue();
@@ -106,7 +112,8 @@ public class RowParserStreamTest {
 		try (var conn = connection(3);
 			var stream = SELECT.as(parser.stream(), conn))
 		{
-			assertThat(stream.parallel().toList()).isEqualTo(Arrays.asList(null, 1, null));
+			assertThat(stream.parallel().toList())
+				.isEqualTo(Arrays.asList(null, 1, null));
 		}
 	}
 

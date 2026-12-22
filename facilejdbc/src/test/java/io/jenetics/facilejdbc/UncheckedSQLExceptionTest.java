@@ -37,11 +37,16 @@ public class UncheckedSQLExceptionTest {
 
 	@Test
 	public void constructorsPreserveTypedCauseAndExplicitMessage() {
-		final var cause = new SQLTimeoutException("Database timeout", "HYT00", 7);
-		final var explicit = new UncheckedSQLException("Reading results failed", cause);
+		final var cause = new SQLTimeoutException(
+			"Database timeout", "HYT00", 7
+		);
+		final var explicit = new UncheckedSQLException(
+			"Reading results failed", cause
+		);
 		assertThat(explicit.getMessage()).isEqualTo("Reading results failed");
 		assertThat((Throwable)explicit.getCause()).isSameAs(cause);
-		assertThat((Throwable)new UncheckedSQLException(cause).getCause()).isSameAs(cause);
+		assertThat((Throwable)new UncheckedSQLException(cause).getCause())
+			.isSameAs(cause);
 		final var withoutMessage = new UncheckedSQLException(null, cause);
 		assertThat(withoutMessage.getMessage()).isNull();
 		assertThat((Throwable)withoutMessage.getCause()).isSameAs(cause);
@@ -56,23 +61,37 @@ public class UncheckedSQLExceptionTest {
 	}
 
 	@Test
-	public void serializationRetainsSqlDetailsChainAndSuppressedFailures() throws Exception {
-		final var cause = new SQLTimeoutException("Database timeout", "HYT00", 7);
-		cause.setNextException(new SQLException("Additional detail", "42000", 8));
-		final var original = new UncheckedSQLException("Reading results failed", cause);
+	public void serializationRetainsSqlDetailsChainAndSuppressedFailures()
+		throws Exception
+	{
+		final var cause = new SQLTimeoutException(
+			"Database timeout", "HYT00", 7
+		);
+		cause.setNextException(
+			new SQLException("Additional detail", "42000", 8)
+		);
+		final var original = new UncheckedSQLException(
+			"Reading results failed", cause
+		);
 		original.addSuppressed(new IOException("Result cleanup failed"));
 		final var bytes = new ByteArrayOutputStream();
 		try (var out = new ObjectOutputStream(bytes)) {
 			out.writeObject(original);
 		}
 		final UncheckedSQLException restored;
-		try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+		try (
+			var in = new ObjectInputStream(
+				new ByteArrayInputStream(bytes.toByteArray())
+			)
+		) {
 			restored = (UncheckedSQLException)in.readObject();
 		}
 		assertThat(restored).isNotSameAs(original);
 		assertThat(restored.getMessage()).isEqualTo(original.getMessage());
-		assertThat((Throwable)restored.getCause()).isInstanceOf(SQLTimeoutException.class);
-		assertThat(restored.getCause().getMessage()).isEqualTo("Database timeout");
+		assertThat((Throwable)restored.getCause())
+			.isInstanceOf(SQLTimeoutException.class);
+		assertThat(restored.getCause().getMessage())
+			.isEqualTo("Database timeout");
 		assertThat(restored.getCause().getSQLState()).isEqualTo("HYT00");
 		assertThat(restored.getCause().getErrorCode()).isEqualTo(7);
 		final var next = restored.getCause().getNextException();
@@ -81,7 +100,8 @@ public class UncheckedSQLExceptionTest {
 		assertThat(next.getErrorCode()).isEqualTo(8);
 		assertThat(restored.getSuppressed()).hasSize(1);
 		assertThat(restored.getSuppressed()[0]).isInstanceOf(IOException.class);
-		assertThat(restored.getSuppressed()[0].getMessage()).isEqualTo("Result cleanup failed");
+		assertThat(restored.getSuppressed()[0].getMessage())
+			.isEqualTo("Result cleanup failed");
 	}
 
 	@Test
@@ -92,12 +112,18 @@ public class UncheckedSQLExceptionTest {
 		try (var out = new ObjectOutputStream(bytes) {
 			{ enableReplaceObject(true); }
 			@Override protected Object replaceObject(final Object value) {
-				return value == cause ? new IOException("Invalid replacement cause") : value;
+				return value == cause
+					? new IOException("Invalid replacement cause")
+					: value;
 			}
 		}) {
 			out.writeObject(original);
 		}
-		try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+		try (
+			var in = new ObjectInputStream(
+				new ByteArrayInputStream(bytes.toByteArray())
+			)
+		) {
 			assertThatExceptionOfType(InvalidObjectException.class)
 				.isThrownBy(in::readObject);
 		}

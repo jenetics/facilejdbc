@@ -37,9 +37,10 @@ import org.testng.annotations.Test;
 public class SerialIOTest {
 
 	@Test(dataProvider = "integers")
-	public void integerEncodingMatchesKnownVectors(final int value, final String hex)
-		throws IOException
-	{
+	public void integerEncodingMatchesKnownVectors(
+		final int value,
+		final String hex
+	) throws IOException {
 		final var bytes = new ByteArrayOutputStream();
 		SerialIO.writeInt(value, new DataOutputStream(bytes));
 		final byte[] expected = HexFormat.of().parseHex(hex);
@@ -92,14 +93,18 @@ public class SerialIOTest {
 		for (int length = 0; length < 5; ++length) {
 			final byte[] prefix = new byte[length];
 			Arrays.fill(prefix, (byte)0x80);
-			final var in = new DataInputStream(new ByteArrayInputStream(prefix));
+			final var in = new DataInputStream(
+				new ByteArrayInputStream(prefix)
+			);
 			assertThatExceptionOfType(EOFException.class)
 				.isThrownBy(() -> SerialIO.readInt(in));
 		}
 	}
 
 	@Test
-	public void overlongIntegerIsRejectedWithoutReadingNextValue() throws IOException {
+	public void overlongIntegerIsRejectedWithoutReadingNextValue()
+		throws IOException
+	{
 		final var in = new DataInputStream(new ByteArrayInputStream(
 			HexFormat.of().parseHex("808080808055")));
 		assertThatExceptionOfType(IOException.class)

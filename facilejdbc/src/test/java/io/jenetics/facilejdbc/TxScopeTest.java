@@ -112,11 +112,11 @@ public class TxScopeTest {
 				insert(outer, 1);
 				assertThatExceptionOfType(SQLException.class)
 					.isThrownBy(() -> {
-					try (var inner = outer.open()) {
-						insert(inner, 2);
-						throw new SQLException("Inner failure");
-					}
-				});
+						try (var inner = outer.open()) {
+							insert(inner, 2);
+							throw new SQLException("Inner failure");
+						}
+					});
 				assertThatExceptionOfType(SQLException.class)
 					.isThrownBy(outer::commit);
 			}
@@ -131,7 +131,9 @@ public class TxScopeTest {
 			try (var child = root.open()) {
 				assertThat(child.connection()).isSameAs(probe.connection);
 			}
-			final var error = catchThrowableOfType(SQLException.class, root::commit);
+			final var error = catchThrowableOfType(
+				SQLException.class, root::commit
+			);
 			assertThat(error.getMessage()).contains("rollback-only");
 		}
 		assertThat(probe.count("commit")).isEqualTo(0);
@@ -145,11 +147,11 @@ public class TxScopeTest {
 				insert(outer, 1);
 				assertThatExceptionOfType(SQLException.class)
 					.isThrownBy(() -> {
-					try (var optional = outer.openSavepoint()) {
-						insert(optional, 2);
-						throw new SQLException("Optional work failed");
-					}
-				});
+						try (var optional = outer.openSavepoint()) {
+							insert(optional, 2);
+							throw new SQLException("Optional work failed");
+						}
+					});
 				insert(outer, 3);
 				outer.commit();
 			}
@@ -158,7 +160,9 @@ public class TxScopeTest {
 	}
 
 	@Test
-	public void successfulSavepointDoesNotCommitOuterWork() throws SQLException {
+	public void successfulSavepointDoesNotCommitOuterWork()
+		throws SQLException
+	{
 		try (var db = new Database()) {
 			try (var outer = db.source.open()) {
 				insert(outer, 1);
@@ -179,13 +183,13 @@ public class TxScopeTest {
 				insert(root, 1);
 				assertThatExceptionOfType(SQLException.class)
 					.isThrownBy(() -> {
-					try (var point = root.openSavepoint()) {
-						try (var joined = point.open()) {
-							insert(joined, 2);
+						try (var point = root.openSavepoint()) {
+							try (var joined = point.open()) {
+								insert(joined, 2);
+							}
+							point.commit();
 						}
-						point.commit();
-					}
-				});
+					});
 				insert(root, 3);
 				root.commit();
 			}
@@ -224,14 +228,19 @@ public class TxScopeTest {
 				commitAndClose(scopes);
 				root.commit();
 			}
-			assertThat(db.ids()).isEqualTo(IntStream.rangeClosed(0, depth).boxed().toList());
+			assertThat(db.ids())
+				.isEqualTo(IntStream.rangeClosed(0, depth).boxed().toList());
 		}
 	}
 
 	@Test
-	public void deepInnerSuccessDoesNotSurviveOuterFailure() throws SQLException {
+	public void deepInnerSuccessDoesNotSurviveOuterFailure()
+		throws SQLException
+	{
 		try (var db = new Database()) {
-			final var failure = new SQLException("Outer failure after deep inner success");
+			final var failure = new SQLException(
+				"Outer failure after deep inner success"
+			);
 			final var thrown = catchThrowableOfType(SQLException.class, () -> {
 				try (var root = db.source.open()) {
 					insert(root, 0);
@@ -257,7 +266,8 @@ public class TxScopeTest {
 				final var scopes = openMixedScopes(root, rollbackDepth + 2,
 					scope -> insert(scope, id.getAndIncrement()));
 
-				// The deepest joined scope abandons the savepoint unit at depth 255.
+				// The deepest joined scope abandons the savepoint unit at
+				// depth 255.
 				scopes.removeLast().close();
 				for (int i = scopes.size() - 1; i >= 0; --i) {
 					final var scope = scopes.get(i);
@@ -282,7 +292,9 @@ public class TxScopeTest {
 	}
 
 	@Test
-	public void outerSavepointRollsBackDeepSuccessfulDescendants() throws SQLException {
+	public void outerSavepointRollsBackDeepSuccessfulDescendants()
+		throws SQLException
+	{
 		try (var db = new Database()) {
 			try (var root = db.source.open()) {
 				insert(root, 0);
@@ -292,7 +304,8 @@ public class TxScopeTest {
 					final var scopes = openMixedScopes(optional, 256,
 						scope -> insert(scope, id.getAndIncrement()));
 					commitAndClose(scopes);
-					// No optional.commit(): all descendant writes must be discarded.
+					// No optional.commit(): all descendant writes must be
+					// discarded.
 				}
 				insert(root, 1000);
 				root.commit();
@@ -309,8 +322,12 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		final List<TxScope> scopes;
 		try (var root = probe.source().open()) {
-			scopes = openMixedScopes(root, depth,
-				scope -> assertThat(scope.connection()).isSameAs(probe.connection));
+			scopes = openMixedScopes(
+				root,
+				depth,
+				scope -> assertThat(scope.connection())
+					.isSameAs(probe.connection)
+			);
 			if (committed) {
 				commitAndClose(scopes);
 				assertThat(probe.count("commit")).isEqualTo(0);
@@ -329,7 +346,8 @@ public class TxScopeTest {
 			scope.close();
 		}
 		assertThat(probe.count("setSavepoint")).isEqualTo(depth/3);
-		assertThat(probe.count("releaseSavepoint")).isEqualTo(committed ? depth/3 : 0);
+		assertThat(probe.count("releaseSavepoint"))
+			.isEqualTo(committed ? depth/3 : 0);
 		assertThat(probe.count("rollbackSavepoint")).isEqualTo(0);
 		assertThat(probe.count("commit")).isEqualTo(committed ? 1 : 0);
 		assertThat(probe.count("rollback")).isEqualTo(committed ? 0 : 1);
@@ -358,7 +376,9 @@ public class TxScopeTest {
 		return scopes;
 	}
 
-	private static void commitAndClose(final List<TxScope> scopes) throws SQLException {
+	private static void commitAndClose(final List<TxScope> scopes)
+		throws SQLException
+	{
 		for (var scope : scopes.reversed()) {
 			try (scope) {
 				scope.commit();
@@ -383,23 +403,30 @@ public class TxScopeTest {
 
 
 	@Test
-	public void unsupportedReleaseDefersCleanupAndPreservesWork() throws SQLException {
+	public void unsupportedReleaseDefersCleanupAndPreservesWork()
+		throws SQLException
+	{
 		try (var db = new Database()) {
 			final var releases = new AtomicInteger();
 			final Transactional source = () -> {
 				final var delegate = db.source.connection();
-				return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),
-					new Class<?>[]{Connection.class}, (_, method, args) -> {
+				return (Connection)Proxy.newProxyInstance(
+					Connection.class.getClassLoader(),
+					new Class<?>[]{Connection.class},
+					(_, method, args) -> {
 						if (method.getName().equals("releaseSavepoint")) {
 							releases.incrementAndGet();
-							throw new SQLFeatureNotSupportedException("Release unsupported");
+							throw new SQLFeatureNotSupportedException(
+								"Release unsupported"
+							);
 						}
 						try {
 							return method.invoke(delegate, args);
 						} catch (InvocationTargetException error) {
 							throw error.getCause();
 						}
-					});
+					}
+				);
 			};
 			try (var root = source.open()) {
 				insert(root, 1);
@@ -425,7 +452,9 @@ public class TxScopeTest {
 	@Test
 	public void unsupportedRootCommitStillFails() throws SQLException {
 		final var probe = new Probe();
-		final var failure = new SQLFeatureNotSupportedException("Commit unsupported");
+		final var failure = new SQLFeatureNotSupportedException(
+			"Commit unsupported"
+		);
 		probe.failures.put("commit", failure);
 		final var thrown = catchThrowableOfType(SQLException.class, () -> {
 			try (var root = probe.source().open()) {
@@ -533,9 +562,12 @@ public class TxScopeTest {
 		probe.failures.put("rollback", rollbackFailure);
 		probe.failures.put("close", closeFailure);
 
-		final var thrown = catchThrowableOfType(SQLException.class, root::close);
+		final var thrown = catchThrowableOfType(
+			SQLException.class, root::close
+		);
 		assertThat((Throwable)thrown).isSameAs(rollbackFailure);
-		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(thrown.getSuppressed())
+			.isEqualTo(new Throwable[]{closeFailure});
 		assertThat(probe.count("rollback")).isEqualTo(1);
 		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
 		assertThat(probe.count("close")).isEqualTo(1);
@@ -545,7 +577,9 @@ public class TxScopeTest {
 
 
 	@Test(dataProvider = "callbackTiming")
-	public void commitCallbacksCannotChangeLifecycle(final boolean after) throws SQLException {
+	public void commitCallbacksCannotChangeLifecycle(final boolean after)
+		throws SQLException
+	{
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			probe.callback("commit", after, () -> {
@@ -615,9 +649,9 @@ public class TxScopeTest {
 	}
 
 	@Test(dataProvider = "callbackTiming")
-	public void uncaughtCommitCallbackFailureLeavesScopeCloseable(final boolean after)
-		throws SQLException
-	{
+	public void uncaughtCommitCallbackFailureLeavesScopeCloseable(
+		final boolean after
+	) throws SQLException {
 		final var probe = new Probe();
 		final var root = probe.source().open();
 		probe.callback("commit", after, () -> { root.close(); return null; });
@@ -636,13 +670,16 @@ public class TxScopeTest {
 	}
 
 	@Test(dataProvider = "callbackTiming")
-	public void uncaughtCreationCallbackFailureDoesNotPublishChild(final boolean after)
-		throws SQLException
-	{
+	public void uncaughtCreationCallbackFailureDoesNotPublishChild(
+		final boolean after
+	) throws SQLException {
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			final var scope = root;
-			probe.callback("setSavepoint", after, () -> { scope.close(); return null; });
+			probe.callback("setSavepoint", after, () -> {
+				scope.close();
+				return null;
+			});
 			assertThatExceptionOfType(IllegalStateException.class)
 				.isThrownBy(root::openSavepoint);
 			assertThat(root.connection()).isSameAs(probe.connection);
@@ -700,13 +737,16 @@ public class TxScopeTest {
 
 
 	@Test(dataProvider = "callbackTiming")
-	public void implicitQueriesRejectLifecycleCallbacks(final boolean after) throws SQLException {
+	public void implicitQueriesRejectLifecycleCallbacks(final boolean after)
+		throws SQLException
+	{
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			root.run(() -> {
 				probe.callback("commit", after, () -> {
 					assertThatExceptionOfType(IllegalStateException.class)
-						.isThrownBy(() -> Query.of("VALUES(1)").as(RowParser.int32(1).single()));
+						.isThrownBy(() -> Query.of("VALUES(1)")
+							.as(RowParser.int32(1).single()));
 					assertThatExceptionOfType(IllegalStateException.class)
 						.isThrownBy(() -> Query.of("VALUES(1)").prepareQuery());
 					return null;
@@ -720,7 +760,9 @@ public class TxScopeTest {
 	}
 
 	@Test(dataProvider = "savepointFailures")
-	public void savepointJdbcFailurePoisonsRoot(final String operation) throws SQLException {
+	public void savepointJdbcFailurePoisonsRoot(final String operation)
+		throws SQLException
+	{
 		final var probe = new Probe();
 		final var failure = new SQLException(operation);
 		probe.failures.put(operation, failure);
@@ -784,7 +826,9 @@ public class TxScopeTest {
 
 
 	@Test
-	public void outOfOrderRootCloseAbortsAndInvalidatesChildren() throws SQLException {
+	public void outOfOrderRootCloseAbortsAndInvalidatesChildren()
+		throws SQLException
+	{
 		final var probe = new Probe();
 		final var root = probe.source().open();
 		final var child = root.openSavepoint();
@@ -807,13 +851,17 @@ public class TxScopeTest {
 	}
 
 	@Test
-	public void failedForcedCleanupIsSuppressedOnOrderingFailure() throws SQLException {
+	public void failedForcedCleanupIsSuppressedOnOrderingFailure()
+		throws SQLException
+	{
 		final var probe = new Probe();
 		final var failure = new SQLException("Rollback failed");
 		final var root = probe.source().open();
 		final var child = root.open();
 		probe.failures.put("rollback", failure);
-		final var thrown = catchThrowableOfType(IllegalStateException.class, root::close);
+		final var thrown = catchThrowableOfType(
+			IllegalStateException.class, root::close
+		);
 		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{failure});
 		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
 		assertThat(probe.count("close")).isEqualTo(1);
@@ -844,7 +892,9 @@ public class TxScopeTest {
 	}
 
 	@Test
-	public void scopeIsThreadConfined() throws SQLException, InterruptedException {
+	public void scopeIsThreadConfined()
+		throws SQLException, InterruptedException
+	{
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			final var scope = root;
@@ -900,9 +950,12 @@ public class TxScopeTest {
 		final var closeFailure = new SQLException("Close failed");
 		probe.failures.put(operation, failure);
 		probe.failures.put("close", closeFailure);
-		final var thrown = catchThrowableOfType(SQLException.class, () -> probe.source().open());
+		final var thrown = catchThrowableOfType(
+			SQLException.class, () -> probe.source().open()
+		);
 		assertThat((Throwable)thrown).isSameAs(failure);
-		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(thrown.getSuppressed())
+			.isEqualTo(new Throwable[]{closeFailure});
 		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
@@ -912,7 +965,9 @@ public class TxScopeTest {
 	}
 
 	@Test
-	public void commitFailureIsPreservedWhileCloseRollsBack() throws SQLException {
+	public void commitFailureIsPreservedWhileCloseRollsBack()
+		throws SQLException
+	{
 		final var probe = new Probe();
 		final var failure = new SQLException("Commit failed");
 		probe.failures.put("commit", failure);
@@ -943,8 +998,10 @@ public class TxScopeTest {
 			}
 		});
 		assertThat((Throwable)thrown).isSameAs(workFailure);
-		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{rollbackFailure});
-		assertThat(rollbackFailure.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(thrown.getSuppressed())
+			.isEqualTo(new Throwable[]{rollbackFailure});
+		assertThat(rollbackFailure.getSuppressed())
+			.isEqualTo(new Throwable[]{closeFailure});
 		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
 		assertThat(probe.count("close")).isEqualTo(1);
 	}
@@ -964,15 +1021,20 @@ public class TxScopeTest {
 		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
-	private static void insert(final TxScope scope, final int id) throws SQLException {
+	private static void insert(final TxScope scope, final int id)
+		throws SQLException
+	{
 		Query.of("INSERT INTO sample VALUES(:id)")
 			.on(Param.value("id", id)).executeUpdate(scope.connection());
 	}
 
 	private static final class Database implements AutoCloseable {
-		private final String url = "jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true";
+		private final String url = "jdbc:hsqldb:mem:" + UUID.randomUUID() +
+			";shutdown=true";
 		private final Connection observer;
-		private final Transactional source = () -> DriverManager.getConnection(url, "SA", "");
+		private final Transactional source = () -> DriverManager.getConnection(
+			url, "SA", ""
+		);
 
 		Database() throws SQLException {
 			observer = source.connection();
@@ -996,25 +1058,38 @@ public class TxScopeTest {
 		private final List<String> events = new ArrayList<>();
 		private final Map<String, SQLException> failures = new HashMap<>();
 		private final Map<String, SqlSupplier<?>> callbacks = new HashMap<>();
-		private final Map<String, SqlSupplier<?>> afterCallbacks = new HashMap<>();
+		private final Map<String, SqlSupplier<?>> afterCallbacks =
+			new HashMap<>();
 		private boolean autoCommit = true;
 		private boolean closed;
 		private int nextSavepoint;
-		private final Connection connection = (Connection)Proxy.newProxyInstance(
-			Connection.class.getClassLoader(), new Class<?>[]{Connection.class}, this);
+		private final Connection connection =
+			(Connection)Proxy.newProxyInstance(
+				Connection.class.getClassLoader(),
+				new Class<?>[]{Connection.class},
+				this
+			);
 
 		Transactional source() { return () -> connection; }
 		int count(final String event) { return frequency(events, event); }
 
-		void callback(String operation, boolean after, SqlSupplier<?> callback) {
+		void callback(
+			String operation,
+			boolean after,
+			SqlSupplier<?> callback
+		) {
 			(after ? afterCallbacks : callbacks).put(operation, callback);
 		}
 
 		@Override
-		public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+		public Object invoke(Object proxy, Method method, Object[] args)
+			throws Throwable
+		{
 			final var operation = switch (method.getName()) {
 				case "setAutoCommit" -> "setAutoCommit:" + args[0];
-				case "rollback" -> args == null ? "rollback" : "rollbackSavepoint";
+				case "rollback" -> args == null
+					? "rollback"
+					: "rollbackSavepoint";
 				default -> method.getName();
 			};
 			events.add(operation);
@@ -1028,12 +1103,17 @@ public class TxScopeTest {
 			final Object result = switch (method.getName()) {
 				case "getAutoCommit" -> autoCommit;
 				case "isClosed" -> closed;
-				case "setAutoCommit" -> { autoCommit = (Boolean)args[0]; yield null; }
+				case "setAutoCommit" -> {
+					autoCommit = (Boolean)args[0];
+					yield null;
+				}
 				case "commit", "rollback", "releaseSavepoint" -> null;
 				case "close" -> { closed = true; yield null; }
 				case "setSavepoint" -> new Point(++nextSavepoint);
 				case "toString" -> "Connection probe";
-				default -> throw new AssertionError("Unexpected call: " + method);
+				default -> throw new AssertionError(
+					"Unexpected call: " + method
+				);
 			};
 			final var after = afterCallbacks.remove(operation);
 			if (after != null) {

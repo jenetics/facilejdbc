@@ -40,7 +40,8 @@ public class SqlTypeMapperHolderTest {
 
 	private record Request(String kind, List<String> calls) {}
 	private record Mapped(String value) {}
-	private static final IllegalArgumentException FAILURE = new IllegalArgumentException("Conversion failed");
+	private static final IllegalArgumentException FAILURE =
+		new IllegalArgumentException("Conversion failed");
 
 	public static final class FirstMapper extends SqlTypeMapper {
 		@Override public Object convert(final Object value) {
@@ -77,7 +78,9 @@ public class SqlTypeMapperHolderTest {
 	}
 
 	@Test
-	public void noProvidersPreserveIdentityAndUnwrapOptionalValues() throws Exception {
+	public void noProvidersPreserveIdentityAndUnwrapOptionalValues()
+		throws Exception
+	{
 		final var mapper = holder();
 		final var value = new Object();
 		assertThat(mapper.map(value)).isSameAs(value);
@@ -87,10 +90,13 @@ public class SqlTypeMapperHolderTest {
 	}
 
 	@Test
-	public void singleProviderConvertsUnwrappedValuesAndPreservesUnknownValues() throws Exception {
+	public void singleProviderConvertsUnwrappedValuesAndPreservesUnknownValues()
+		throws Exception
+	{
 		final var mapper = holder(FirstMapper.class);
 		final var calls = new ArrayList<String>();
-		assertThat(mapper.map(Optional.of(new Request("first", calls)))).isEqualTo(new Mapped("first"));
+		assertThat(mapper.map(Optional.of(new Request("first", calls))))
+			.isEqualTo(new Mapped("first"));
 		assertThat(calls).isEqualTo(List.of("first"));
 		final var unknown = new Object();
 		assertThat(mapper.map(unknown)).isSameAs(unknown);
@@ -113,7 +119,8 @@ public class SqlTypeMapperHolderTest {
 		final var request = new Request(kind, calls);
 		final var converted = mapper.map(request);
 		switch (kind) {
-			case "first", "second" -> assertThat(converted).isEqualTo(new Mapped(kind));
+			case "first", "second" -> assertThat(converted)
+				.isEqualTo(new Mapped(kind));
 			case "unknown" -> assertThat(converted).isSameAs(request);
 			case "null" -> assertThat(converted).isNull();
 			case "copy" -> {
@@ -147,14 +154,17 @@ public class SqlTypeMapperHolderTest {
 	}
 
 	@Test
-	public void isolatedProvidersDoNotReplaceDefaultMapperOrContextLoader() throws Exception {
+	public void isolatedProvidersDoNotReplaceDefaultMapperOrContextLoader()
+		throws Exception
+	{
 		final var loader = Thread.currentThread().getContextClassLoader();
 		final var instant = Instant.parse("2024-06-07T12:34:56Z");
 		final var expected = instant.atOffset(ZoneOffset.UTC);
 		assertThat(SqlTypeMapper.map(instant)).isEqualTo(expected);
 		holder();
 		holder(FirstMapper.class, SecondMapper.class);
-		assertThat(Thread.currentThread().getContextClassLoader()).isSameAs(loader);
+		assertThat(Thread.currentThread().getContextClassLoader())
+			.isSameAs(loader);
 		assertThat(SqlTypeMapper.map(instant)).isEqualTo(expected);
 	}
 
@@ -162,25 +172,34 @@ public class SqlTypeMapperHolderTest {
 	private static SqlTypeMapperHolder holder(
 		final Class<? extends SqlTypeMapper>... providers
 	) throws Exception {
-		// Initialize the normal singleton before changing this thread's service configuration.
+		// Initialize the normal singleton before changing this thread's
+		// service configuration.
 		Class.forName(SqlTypeMapperHolder.class.getName(), true,
 			SqlTypeMapperHolder.class.getClassLoader());
 		final var thread = Thread.currentThread();
 		final var originalLoader = thread.getContextClassLoader();
-		final var descriptor = Files.createTempFile("facilejdbc-mappers-", ".services");
+		final var descriptor = Files.createTempFile(
+			"facilejdbc-mappers-", ".services"
+		);
 		try {
 			final List<String> names = new ArrayList<>();
 			for (var provider : providers) names.add(provider.getName());
 			Files.write(descriptor, names);
 			final var url = descriptor.toUri().toURL();
 			final var loader = new ClassLoader(originalLoader) {
-				@Override public Enumeration<URL> getResources(final String name) throws IOException {
-					return name.equals("META-INF/services/" + SqlTypeMapper.class.getName())
+				@Override
+				public Enumeration<URL> getResources(final String name)
+					throws IOException
+				{
+					return name.equals(
+						"META-INF/services/" + SqlTypeMapper.class.getName()
+					)
 						? Collections.enumeration(List.of(url))
 						: super.getResources(name);
 				}
 			};
-			final var constructor = SqlTypeMapperHolder.class.getDeclaredConstructor();
+			final var constructor =
+				SqlTypeMapperHolder.class.getDeclaredConstructor();
 			constructor.setAccessible(true);
 			thread.setContextClassLoader(loader);
 			return constructor.newInstance();

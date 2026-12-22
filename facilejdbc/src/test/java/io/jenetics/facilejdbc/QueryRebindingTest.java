@@ -53,8 +53,10 @@ public class QueryRebindingTest {
 			: original.on(values("ids", replacement));
 
 		assertThat(rebound.sql()).isEqualTo(expectedSql);
-		assertThat(rebound.paramNames()).isEqualTo(IntStream.range(0, replacement.size())
-			.mapToObj(i -> "ids[" + i + "]").toList());
+		assertThat(rebound.paramNames()).isEqualTo(
+			IntStream.range(0, replacement.size()).mapToObj(i -> "ids[" + i +
+				"]").toList()
+		);
 		assertValues(rebound, replacement);
 		assertThat(template.sql()).isEqualTo("VALUES(?)");
 		assertValues(original, initial);
@@ -123,20 +125,29 @@ public class QueryRebindingTest {
 	}
 
 	@Test
-	public void preservesOtherBindingsAndRepeatedOccurrences() throws SQLException {
+	public void preservesOtherBindingsAndRepeatedOccurrences()
+		throws SQLException
+	{
 		final var original = Query.of(
 			"SELECT :name, :ids, :keys, :ids /* :ids */"
-		).on(value("name", "Alice"), values("ids", 1, 2), values("keys", 10, 11));
+		).on(
+			value("name", "Alice"), values("ids", 1, 2), values("keys", 10, 11)
+		);
 		final var rebound = original.on(values("ids", 3, 4, 5))
 			.withFetchSize(20).withTimeout(Duration.ofMillis(500));
 
-		assertThat(rebound.sql()).isEqualTo("SELECT ?, ?,?,?, ?,?, ?,?,? /* :ids */");
-		assertThat(rebound.rawSql()).isEqualTo("SELECT :name, :ids[0],:ids[1],:ids[2], :keys[0],:keys[1], " +
-				":ids[0],:ids[1],:ids[2] /* :ids */");
+		assertThat(rebound.sql())
+			.isEqualTo("SELECT ?, ?,?,?, ?,?, ?,?,? /* :ids */");
+		assertThat(rebound.rawSql()).isEqualTo(
+			"SELECT :name, :ids[0],:ids[1],:ids[2], :keys[0],:keys[1], " +
+				":ids[0],:ids[1],:ids[2] /* :ids */"
+		);
 		assertValues(rebound, List.of("Alice", 3, 4, 5, 10, 11, 3, 4, 5));
 		assertValues(original, List.of("Alice", 1, 2, 10, 11, 1, 2));
-		assertThat(rebound.fetchSize().orElseThrow()).isEqualTo(Integer.valueOf(20));
-		assertThat(rebound.timeout().orElseThrow()).isEqualTo(Duration.ofMillis(500));
+		assertThat(rebound.fetchSize().orElseThrow())
+			.isEqualTo(Integer.valueOf(20));
+		assertThat(rebound.timeout().orElseThrow())
+			.isEqualTo(Duration.ofMillis(500));
 	}
 
 	@Test
@@ -154,7 +165,9 @@ public class QueryRebindingTest {
 	}
 
 	@Test
-	public void chainedRebindingPreservesEarlierQueriesAndRecordOrder() throws SQLException {
+	public void chainedRebindingPreservesEarlierQueriesAndRecordOrder()
+		throws SQLException
+	{
 		final var original = Query.of("SELECT :ids, :name, :other")
 			.on(values("ids", 1, 2), value("ids[1]", 9), value("other", 42))
 			.on("Alice", Dctor.of(Dctor.field("name", name -> name)));
@@ -189,10 +202,15 @@ public class QueryRebindingTest {
 			.on(values("ids", 1, 2))
 			.on(values("ids", 3, 4, 5));
 
-		try (var conn = DriverManager.getConnection(
-			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""))
-		{
-			assertThat(query.as(RowParser.int32("id").list(), conn)).isEqualTo(List.of(3, 4, 5));
+		try (
+			var conn = DriverManager.getConnection(
+				"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true",
+				"SA",
+				""
+			)
+		) {
+			assertThat(query.as(RowParser.int32("id").list(), conn))
+				.isEqualTo(List.of(3, 4, 5));
 		}
 	}
 
@@ -203,7 +221,8 @@ public class QueryRebindingTest {
 		final var rebound = original.on(values("ids", 3));
 
 		assertThat(rebound.sql()).isEqualTo("VALUES(:literal, ?, :other)");
-		assertThat(rebound.rawSql()).isEqualTo("VALUES(\\:literal, :ids[0], \\:other)");
+		assertThat(rebound.rawSql())
+			.isEqualTo("VALUES(\\:literal, :ids[0], \\:other)");
 		assertValues(rebound, List.of(3));
 		assertValues(original, List.of(1, 2));
 	}
@@ -214,8 +233,11 @@ public class QueryRebindingTest {
 		final var conn = new MockConnection();
 		query.execute(conn);
 		assertThat(conn.stmt.data.size()).isEqualTo(expected.size());
-		assertThat(IntStream.rangeClosed(1, expected.size())
-			.mapToObj(conn.stmt::get).toList()).isEqualTo(expected);
+		assertThat(
+			IntStream.rangeClosed(1, expected.size())
+				.mapToObj(conn.stmt::get)
+				.toList()
+		).isEqualTo(expected);
 	}
 
 }

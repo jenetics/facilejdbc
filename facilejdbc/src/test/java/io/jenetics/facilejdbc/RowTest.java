@@ -49,12 +49,14 @@ import io.jenetics.facilejdbc.function.SqlFunction;
 public class RowTest {
 
 	@Test(dataProvider = "nullableValues")
-	public void temporalAccessorsConvertCorrectColumnsAndPreserveNulls(final boolean nulls)
-		throws SQLException
-	{
+	public void temporalAccessorsConvertCorrectColumnsAndPreserveNulls(
+		final boolean nulls
+	) throws SQLException {
 		final var date = nulls ? null : LocalDate.of(2024, 6, 7);
 		final var time = nulls ? null : LocalTime.of(12, 34, 56);
-		final var stamp = nulls ? null : Timestamp.valueOf("2024-06-07 12:34:56.123456");
+		final var stamp = nulls
+			? null
+			: Timestamp.valueOf("2024-06-07 12:34:56.123456");
 		final var instant = stamp == null ? null : stamp.toInstant();
 		final var query = Query.of("""
 			SELECT DATE '1999-01-01' AS ignored_date, CAST(:date AS DATE) AS event_date,
@@ -74,18 +76,30 @@ public class RowTest {
 			return values;
 		};
 		try (var conn = connection()) {
-			assertThat(query.as(parser.single(), conn)).isEqualTo(Arrays.asList(date, date, time, time, instant, instant));
+			assertThat(query.as(parser.single(), conn)).isEqualTo(
+				Arrays.asList(date, date, time, time, instant, instant)
+			);
 		}
 	}
 
 	@DataProvider
-	public Object[][] nullableValues() { return new Object[][] {{false}, {true}}; }
+	public Object[][] nullableValues() {
+		return new Object[][] {{false}, {true}};
+	}
 
 	@Test(dataProvider = "nullableValues")
-	public void typedColumnsByIndexAndLabel(final boolean nulls) throws SQLException {
-		final var local = nulls ? null : LocalDateTime.parse("2024-06-07T12:34:56.123456");
-		final var stamp = nulls ? null : OffsetDateTime.parse("2024-06-07T12:34:56.654321+05:30");
-		final var time = nulls ? null : OffsetTime.parse("03:04:05.123456-03:30");
+	public void typedColumnsByIndexAndLabel(final boolean nulls)
+		throws SQLException
+	{
+		final var local = nulls
+			? null
+			: LocalDateTime.parse("2024-06-07T12:34:56.123456");
+		final var stamp = nulls
+			? null
+			: OffsetDateTime.parse("2024-06-07T12:34:56.654321+05:30");
+		final var time = nulls
+			? null
+			: OffsetTime.parse("03:04:05.123456-03:30");
 		final var id = nulls ? null : UUID.randomUUID();
 		final var query = Query.of("""
 			SELECT CAST(:local AS TIMESTAMP(6)) AS local_stamp,
@@ -96,17 +110,32 @@ public class RowTest {
 			""").on(Param.value("local", local), Param.value("stamp", stamp),
 				Param.value("time", time), Param.value("id", id));
 		final RowParser<List<?>> parser = (row, _) -> Arrays.asList(
-			row.getLocalDateTime(1), row.getLocalDateTime("local_stamp"),
-			row.getOffsetDateTime(2), row.getOffsetDateTime("event_stamp"),
-			row.getOffsetTime(3), row.getOffsetTime("event_time"),
-			row.getUUID(4), row.getUUID("event_id"),
-			row.getOptional(4, UUID.class), row.getOptional("local_stamp", LocalDateTime.class)
+			row.getLocalDateTime(1),
+			row.getLocalDateTime("local_stamp"),
+			row.getOffsetDateTime(2),
+			row.getOffsetDateTime("event_stamp"),
+			row.getOffsetTime(3),
+			row.getOffsetTime("event_time"),
+			row.getUUID(4),
+			row.getUUID("event_id"),
+			row.getOptional(4, UUID.class),
+			row.getOptional("local_stamp", LocalDateTime.class)
 		);
 		try (var conn = connection()) {
-			assertThat(query.as(parser.single(), conn)).isEqualTo(Arrays.asList(
-				local, local, stamp, stamp, time, time, id, id,
-				Optional.ofNullable(id), Optional.ofNullable(local)
-			));
+			assertThat(query.as(parser.single(), conn)).isEqualTo(
+				Arrays.asList(
+					local,
+					local,
+					stamp,
+					stamp,
+					time,
+					time,
+					id,
+					id,
+					Optional.ofNullable(id),
+					Optional.ofNullable(local)
+				)
+			);
 		}
 	}
 
@@ -121,7 +150,9 @@ public class RowTest {
 			final var query = Query.of("""
 				SELECT 0, FALSE AS flag, CAST(NULL AS INTEGER) FROM (VALUES(0))
 				""");
-			assertThat(query.as(parser.single(), conn)).isEqualTo(List.of(Optional.of(0), Optional.of(false), Optional.empty()));
+			assertThat(query.as(parser.single(), conn)).isEqualTo(
+				List.of(Optional.of(0), Optional.of(false), Optional.empty())
+			);
 		}
 	}
 
@@ -131,11 +162,14 @@ public class RowTest {
 		final var second = new SQLWarning("Second warning");
 		first.setNextWarning(second);
 		final var calls = new AtomicInteger();
-		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-			new Class<?>[]{ResultSet.class}, (_, method, _) -> {
+		final var rs = (ResultSet)Proxy.newProxyInstance(
+			ResultSet.class.getClassLoader(),
+			new Class<?>[]{ResultSet.class},
+			(_, method, _) -> {
 				assertThat(method.getName()).isEqualTo("getWarnings");
 				return calls.getAndIncrement() == 0 ? first : null;
-			});
+			}
+		);
 		final var row = ResultSetRow.of(rs);
 		final var parser = RowParser.warnings();
 		final var warnings = parser.parse(row, null);
@@ -145,14 +179,19 @@ public class RowTest {
 	}
 
 	@Test(dataProvider = "accessors")
-	public void getterFailureIsPropagatedBeforeConversion(final SqlFunction<Row, ?> accessor) {
+	public void getterFailureIsPropagatedBeforeConversion(
+		final SqlFunction<Row, ?> accessor
+	) {
 		final var failure = new SQLException("Result set read failed");
 		final var reads = new AtomicInteger();
-		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
-			new Class<?>[]{ResultSet.class}, (_, _, _) -> {
+		final var rs = (ResultSet)Proxy.newProxyInstance(
+			ResultSet.class.getClassLoader(),
+			new Class<?>[]{ResultSet.class},
+			(_, _, _) -> {
 				reads.incrementAndGet();
 				throw failure;
-			});
+			}
+		);
 		final Row row = ResultSetRow.of(rs);
 		assertThatThrownBy(() -> accessor.apply(row))
 			.isSameAs(failure);
@@ -176,7 +215,8 @@ public class RowTest {
 
 	private static Connection connection() throws SQLException {
 		return DriverManager.getConnection(
-			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", "");
+			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""
+		);
 	}
 
 }

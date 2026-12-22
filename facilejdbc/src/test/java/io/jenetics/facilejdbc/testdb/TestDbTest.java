@@ -56,9 +56,8 @@ public class TestDbTest {
 	);
 
 	private final Random random = new Random();
-	private final List<Location> locations = Stream.generate(() -> Location.next(random))
-		.limit(1000)
-		.toList();
+	private final List<Location> locations = Stream.generate(() ->
+		Location.next(random)).limit(1000).toList();
 
 	private static final List<Book> BOOKS = List.of(
 		new Book(
@@ -177,7 +176,8 @@ public class TestDbTest {
 		}
 		assertThat(author).isPresent();
 
-		assertThat(author.orElseThrow()).isEqualTo(BOOKS.get(1).authors().get(0));
+		assertThat(author.orElseThrow())
+			.isEqualTo(BOOKS.get(1).authors().get(0));
 	}
 
 	@Test(dependsOnMethods = "insertAndSelectAuthor")
@@ -259,7 +259,8 @@ public class TestDbTest {
 				"2","1887-02-04","Der alte Mann und das Meer","german","B00JM4RD2S","142"
 				""";
 			assertThat(csv).isEqualToIgnoringNewLines(expected);
-			assertThat(select.as(ResultSetParser.csvLine(), conn)).isEqualTo(csv);
+			assertThat(select.as(ResultSetParser.csvLine(), conn))
+				.isEqualTo(csv);
 		};
 	}
 

@@ -35,10 +35,17 @@ public class ReflectionsTest {
 
 	private static final IllegalArgumentException CONSTRUCTOR_FAILURE =
 		new IllegalArgumentException("Invalid record value");
-	private static final AssertionError CONSTRUCTOR_ERROR = new AssertionError("Constructor error");
-	private static final IllegalStateException ACCESSOR_FAILURE = new IllegalStateException("Accessor failed");
-	private static final AssertionError ACCESSOR_ERROR = new AssertionError("Accessor error");
-	private static final IOException CHECKED_FAILURE = new IOException("Construction failed");
+	private static final AssertionError CONSTRUCTOR_ERROR = new AssertionError(
+		"Constructor error"
+	);
+	private static final IllegalStateException ACCESSOR_FAILURE =
+		new IllegalStateException("Accessor failed");
+	private static final AssertionError ACCESSOR_ERROR = new AssertionError(
+		"Accessor error"
+	);
+	private static final IOException CHECKED_FAILURE = new IOException(
+		"Construction failed"
+	);
 
 	public record Guarded(int value, String name) {
 		public Guarded {
@@ -56,14 +63,21 @@ public class ReflectionsTest {
 	private record Hidden(String value) {}
 
 	public static final class CheckedConstruction {
-		public CheckedConstruction() throws IOException { throw CHECKED_FAILURE; }
+		public CheckedConstruction() throws IOException {
+			throw CHECKED_FAILURE;
+		}
 	}
 
 	@Test
-	public void selectsCanonicalConstructorAndPreservesComponentOrder() throws Exception {
+	public void selectsCanonicalConstructorAndPreservesComponentOrder()
+		throws Exception
+	{
 		final var constructor = Reflections.ctor(Guarded.class);
-		assertThat(constructor.getParameterTypes()).isEqualTo(new Class<?>[]{int.class, String.class});
-		final var record = Reflections.create(constructor, new Object[]{7, "seven"});
+		assertThat(constructor.getParameterTypes())
+			.isEqualTo(new Class<?>[]{int.class, String.class});
+		final var record = Reflections.create(
+			constructor, new Object[]{7, "seven"}
+		);
 		assertThat(record).isEqualTo(new Guarded(7, "seven"));
 		final var components = Guarded.class.getRecordComponents();
 		assertThat(Reflections.value(components[0], record)).isEqualTo(7);
@@ -71,20 +85,30 @@ public class ReflectionsTest {
 	}
 
 	@Test(dataProvider = "constructorFailures")
-	public void constructorFailuresAreUnwrapped(final int value, final Throwable failure) {
+	public void constructorFailuresAreUnwrapped(
+		final int value,
+		final Throwable failure
+	) {
 		final var constructor = Reflections.ctor(Guarded.class);
-		final var thrown = catchThrowableOfType(failure.getClass(),
-			() -> Reflections.create(constructor, new Object[]{value, "value"}));
+		final var thrown = catchThrowableOfType(
+			failure.getClass(),
+			() -> Reflections.create(constructor, new Object[]{value, "value"})
+		);
 		assertThat(thrown).isSameAs(failure);
 	}
 
 	@DataProvider
 	public Object[][] constructorFailures() {
-		return new Object[][] {{-1, CONSTRUCTOR_FAILURE}, {-2, CONSTRUCTOR_ERROR}};
+		return new Object[][] {
+			{-1, CONSTRUCTOR_FAILURE}, {-2, CONSTRUCTOR_ERROR}
+		};
 	}
 
 	@Test(dataProvider = "accessorFailures")
-	public void accessorFailuresAreUnwrapped(final int value, final Throwable failure) {
+	public void accessorFailuresAreUnwrapped(
+		final int value,
+		final Throwable failure
+	) {
 		final var component = Guarded.class.getRecordComponents()[0];
 		final var record = new Guarded(value, "value");
 		final var thrown = catchThrowableOfType(failure.getClass(),
@@ -112,16 +136,20 @@ public class ReflectionsTest {
 		final var component = record.getClass().getRecordComponents()[0];
 		final var thrown = catchThrowableOfType(SQLNonTransientException.class,
 			() -> Reflections.value(component, record));
-		assertThat(thrown.getCause()).isInstanceOf(IllegalAccessException.class);
+		assertThat(thrown.getCause())
+			.isInstanceOf(IllegalAccessException.class);
 	}
 
 	@Test
-	public void inaccessibleConstructorIsReportedWithoutBypassingAccessChecks() {
+	public void inaccessibleConstructorIsReportedWithoutBypassingAccessChecks(
+
+	) {
 		final var constructor = Reflections.ctor(Hidden.class);
 		assertThat(Modifier.isPrivate(constructor.getModifiers())).isTrue();
 		final var thrown = catchThrowableOfType(IllegalArgumentException.class,
 			() -> Reflections.create(constructor, new Object[]{"hidden"}));
-		assertThat(thrown.getCause()).isInstanceOf(IllegalAccessException.class);
+		assertThat(thrown.getCause())
+			.isInstanceOf(IllegalAccessException.class);
 	}
 
 }
