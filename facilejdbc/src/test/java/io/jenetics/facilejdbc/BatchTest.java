@@ -19,10 +19,11 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.SQLException;
 import java.util.List;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
@@ -52,9 +53,9 @@ public class BatchTest {
 			final var stmt = new MockPreparedStatement();
 			values.set(List.of("title", "isbn", "pages"), stmt);
 
-			Assert.assertEquals(stmt.get(1), "title_" + index);
-			Assert.assertEquals(stmt.get(2), "isbn_" + index);
-			Assert.assertEquals(stmt.get(3), index);
+			assertThat(stmt.get(1)).isEqualTo("title_" + index);
+			assertThat(stmt.get(2)).isEqualTo("isbn_" + index);
+			assertThat(stmt.get(3)).isEqualTo(index);
 
 			++index;
 		}

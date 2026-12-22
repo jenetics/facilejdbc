@@ -34,7 +34,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -126,7 +125,7 @@ public class TestDbTest {
 			id = Book.insert(BOOKS.get(0), tx.connection());
 			tx.commit();
 		}
-		Assert.assertTrue(id >= 0);
+		assertThat(id).isGreaterThanOrEqualTo(0);
 
 		final var batch = Batch.of(locations, Location.DCTOR);
 		try (var tx = db.open()) {
@@ -157,8 +156,8 @@ public class TestDbTest {
 			tx.commit();
 		}
 
-		Assert.assertEquals(books.size(), 1);
-		Assert.assertEquals(books.get(0), BOOKS.get(0));
+		assertThat(books).hasSize(1);
+		assertThat(books.get(0)).isEqualTo(BOOKS.get(0));
 	}
 
 	@Test(dependsOnMethods = "select")
@@ -169,19 +168,16 @@ public class TestDbTest {
 			tx.commit();
 		}
 
-		Assert.assertTrue(id >= 0);
+		assertThat(id).isGreaterThanOrEqualTo(0);
 
 		final Optional<Author> author;
 		try (var tx = db.open()) {
 			author = Author.selectById(id, tx.connection());
 			tx.commit();
 		}
-		Assert.assertTrue(author.isPresent());
+		assertThat(author).isPresent();
 
-		Assert.assertEquals(
-			author.orElseThrow(),
-			BOOKS.get(1).authors().get(0)
-		);
+		assertThat(author.orElseThrow()).isEqualTo(BOOKS.get(1).authors().get(0));
 	}
 
 	@Test(dependsOnMethods = "insertAndSelectAuthor")
@@ -229,7 +225,7 @@ public class TestDbTest {
 			final var select = Query.of("SELECT * FROM book;");
 			try (var stream = select.as(PARSER.stream(), conn)) {
 				final var actual = stream.collect(Collectors.toSet());
-				Assert.assertEquals(actual, books);
+				assertThat(actual).isEqualTo(books);
 			}
 			tx.commit();
 		}
@@ -242,7 +238,7 @@ public class TestDbTest {
 			final var select = Query.of("SELECT * FROM book WHERE id = 19191;");
 			try (var stream = select.as(PARSER.stream(), conn)) {
 				final var actual = stream.collect(Collectors.toSet());
-				Assert.assertTrue(actual.isEmpty());
+				assertThat(actual).isEmpty();
 			}
 			tx.commit();
 		}
@@ -283,7 +279,7 @@ public class TestDbTest {
 			tx.commit();
 		}
 
-		Assert.assertEquals(authors.size(), 3);
+		assertThat(authors).hasSize(3);
 	}
 
 

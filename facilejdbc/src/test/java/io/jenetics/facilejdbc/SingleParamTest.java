@@ -19,9 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.SQLException;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
@@ -34,8 +35,8 @@ public class SingleParamTest {
 		final ParamValue value = (_, _) -> {};
 		final SingleParam param = SingleParam.of("foo", value);
 
-		Assert.assertEquals(param.name(),"foo");
-		Assert.assertEquals(param.value(), value);
+		assertThat(param.name()).isEqualTo("foo");
+		assertThat(param.value()).isEqualTo(value);
 	}
 
 	@Test
@@ -45,8 +46,8 @@ public class SingleParamTest {
 		final SingleParam param = Param.lazyValue("foo", () -> "bar");
 		param.value().set(1, stmt);
 
-		Assert.assertEquals(param.name(),"foo");
-		Assert.assertEquals(stmt.get(1), "bar");
+		assertThat(param.name()).isEqualTo("foo");
+		assertThat(stmt.get(1)).isEqualTo("bar");
 	}
 
 	@Test
@@ -56,8 +57,8 @@ public class SingleParamTest {
 		final SingleParam param = Param.value("foo", "bar");
 		param.value().set(1, stmt);
 
-		Assert.assertEquals(param.name(),"foo");
-		Assert.assertEquals(stmt.get(1), "bar");
+		assertThat(param.name()).isEqualTo("foo");
+		assertThat(stmt.get(1)).isEqualTo("bar");
 	}
 
 }

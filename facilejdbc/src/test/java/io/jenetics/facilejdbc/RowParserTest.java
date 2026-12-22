@@ -19,6 +19,11 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -40,7 +45,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -70,8 +74,8 @@ public class RowParserTest {
 		final Object expected
 	) throws SQLException {
 		try (var conn = connection()) {
-			Assert.assertEquals(SCALARS.as(named.single(), conn), expected);
-			Assert.assertEquals(SCALARS.as(indexed.single(), conn), expected);
+			assertThat(SCALARS.as(named.single(), conn)).isEqualTo(expected);
+			assertThat(SCALARS.as(indexed.single(), conn)).isEqualTo(expected);
 		}
 	}
 
@@ -107,8 +111,8 @@ public class RowParserTest {
 		try (var conn = connection()) {
 			for (var parser : List.of(named, indexed)) {
 				final var optional = parser.optional().single();
-				Assert.assertEquals(SCALARS.as(optional, conn), Optional.of(expected));
-				Assert.assertTrue(nulls.as(optional, conn).isEmpty());
+				assertThat(SCALARS.as(optional, conn)).isEqualTo(Optional.of(expected));
+				assertThat(nulls.as(optional, conn)).isEqualTo(Optional.empty());
 			}
 		}
 	}
@@ -130,8 +134,8 @@ public class RowParserTest {
 			""");
 		try (var conn = connection()) {
 			final var values = Arrays.asList(expected, null);
-			Assert.assertEquals(query.as(named.list(), conn), values);
-			Assert.assertEquals(query.as(indexed.list(), conn), values);
+			assertThat(query.as(named.list(), conn)).isEqualTo(values);
+			assertThat(query.as(indexed.list(), conn)).isEqualTo(values);
 		}
 	}
 
@@ -158,21 +162,18 @@ public class RowParserTest {
 		final var numbers = RowParser.int32("n");
 		final var flags = RowParser.bool(2);
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(numbers.optional().list(), conn),
-				List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
-			Assert.assertEquals(query.as(flags.optional().list(), conn),
-				List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
-			Assert.assertEquals(query.as(RowParser.optional("n", Integer.class).list(), conn),
-				List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
-			Assert.assertEquals(query.as(RowParser.optional(2, Boolean.class).list(), conn),
-				List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
-			Assert.expectThrows(SQLException.class, () ->
+			assertThat(query.as(numbers.optional().list(), conn)).isEqualTo(List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
+			assertThat(query.as(flags.optional().list(), conn)).isEqualTo(List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
+			assertThat(query.as(RowParser.optional("n", Integer.class).list(), conn)).isEqualTo(List.of(Optional.empty(), Optional.of(0), Optional.of(7)));
+			assertThat(query.as(RowParser.optional(2, Boolean.class).list(), conn)).isEqualTo(List.of(Optional.empty(), Optional.of(false), Optional.of(true)));
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() ->
 				query.as(RowParser.optional("missing", String.class).first(), conn));
-			Assert.assertEquals(query.as(numbers.list(), conn), List.of(0, 0, 7));
-			Assert.assertEquals(query.as(flags.list(), conn), List.of(false, false, true));
-			Assert.assertEquals(query.as(numbers.optional().firstOpt(), conn),
-				Optional.of(Optional.empty()));
-			Assert.expectThrows(SQLException.class, () -> query.as(numbers.optional().single(), conn));
+			assertThat(query.as(numbers.list(), conn)).isEqualTo(List.of(0, 0, 7));
+			assertThat(query.as(flags.list(), conn)).isEqualTo(List.of(false, false, true));
+			assertThat(query.as(numbers.optional().firstOpt(), conn)).isEqualTo(Optional.of(Optional.empty()));
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() -> query.as(numbers.optional().single(), conn));
 		}
 	}
 
@@ -181,14 +182,15 @@ public class RowParserTest {
 		final var query = Query.of("VALUES (7, CAST(NULL AS VARCHAR(20)))");
 		final var person = RowParser.compose(Person::new, RowParser.int32(1), RowParser.string(2));
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(person.optional().single(), conn),
-				Optional.of(new Person(7, null)));
-			Assert.expectThrows(SQLException.class, () ->
+			assertThat(query.as(person.optional().single(), conn)).isEqualTo(Optional.of(new Person(7, null)));
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() ->
 				query.as(RowParser.string("missing").optional().single(), conn));
 			final var failure = new SQLException("Parsing failed");
 			final RowParser<String> broken = (_, _) -> { throw failure; };
-			Assert.assertSame(Assert.expectThrows(SQLException.class, () ->
-				query.as(broken.optional().single(), conn)), failure);
+			assertThatThrownBy(() ->
+				query.as(broken.optional().single(), conn))
+				.isSameAs(failure);
 		}
 	}
 
@@ -196,9 +198,9 @@ public class RowParserTest {
 	public void typedScalarParsersSelectDefaultIndexOrName() throws SQLException {
 		final var query = Query.of("SELECT 'first' AS name, 42 AS id FROM (VALUES(0))");
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(RowParser.scalar(String.class).single(), conn), "first");
-			Assert.assertEquals(query.as(RowParser.scalar(2, Integer.class).single(), conn), Integer.valueOf(42));
-			Assert.assertEquals(query.as(RowParser.scalar("id", Integer.class).single(), conn), Integer.valueOf(42));
+			assertThat(query.as(RowParser.scalar(String.class).single(), conn)).isEqualTo("first");
+			assertThat(query.as(RowParser.scalar(2, Integer.class).single(), conn)).isEqualTo(Integer.valueOf(42));
+			assertThat(query.as(RowParser.scalar("id", Integer.class).single(), conn)).isEqualTo(Integer.valueOf(42));
 		}
 	}
 
@@ -207,12 +209,14 @@ public class RowParserTest {
 		final var query = Query.of("SELECT label FROM (VALUES(1,'b')) AS t(ord,label) WHERE ord < 0");
 		final var parser = RowParser.string(1);
 		try (var conn = connection()) {
-			Assert.expectThrows(NoSuchElementException.class, () -> query.as(parser.single(), conn));
-			Assert.expectThrows(NoSuchElementException.class, () -> query.as(parser.first(), conn));
-			Assert.assertNull(query.as(parser.singleNull(), conn));
-			Assert.assertNull(query.as(parser.firstNull(), conn));
-			Assert.assertTrue(query.as(parser.singleOpt(), conn).isEmpty());
-			Assert.assertTrue(query.as(parser.firstOpt(), conn).isEmpty());
+			assertThatExceptionOfType(NoSuchElementException.class)
+				.isThrownBy(() -> query.as(parser.single(), conn));
+			assertThatExceptionOfType(NoSuchElementException.class)
+				.isThrownBy(() -> query.as(parser.first(), conn));
+			assertThat(query.as(parser.singleNull(), conn)).isNull();
+			assertThat(query.as(parser.firstNull(), conn)).isNull();
+			assertThat(query.as(parser.singleOpt(), conn)).isEmpty();
+			assertThat(query.as(parser.firstOpt(), conn)).isEmpty();
 		}
 	}
 
@@ -220,12 +224,12 @@ public class RowParserTest {
 	public void oneRowResultVariants() throws SQLException {
 		final var parser = RowParser.string("name");
 		try (var conn = connection()) {
-			Assert.assertEquals(PERSON.as(parser.single(), conn), "seven");
-			Assert.assertEquals(PERSON.as(parser.singleNull(), conn), "seven");
-			Assert.assertEquals(PERSON.as(parser.singleOpt(), conn), Optional.of("seven"));
-			Assert.assertEquals(PERSON.as(parser.first(), conn), "seven");
-			Assert.assertEquals(PERSON.as(parser.firstNull(), conn), "seven");
-			Assert.assertEquals(PERSON.as(parser.firstOpt(), conn), Optional.of("seven"));
+			assertThat(PERSON.as(parser.single(), conn)).isEqualTo("seven");
+			assertThat(PERSON.as(parser.singleNull(), conn)).isEqualTo("seven");
+			assertThat(PERSON.as(parser.singleOpt(), conn)).isEqualTo(Optional.of("seven"));
+			assertThat(PERSON.as(parser.first(), conn)).isEqualTo("seven");
+			assertThat(PERSON.as(parser.firstNull(), conn)).isEqualTo("seven");
+			assertThat(PERSON.as(parser.firstOpt(), conn)).isEqualTo(Optional.of("seven"));
 		}
 	}
 
@@ -238,13 +242,13 @@ public class RowParserTest {
 		try (var conn = connection()) {
 			for (var query : List.of(LABELS, nullFirst)) {
 				for (var strict : List.of(parser.single(), parser.singleNull(), parser.singleOpt())) {
-					final var error = Assert.expectThrows(SQLException.class, () -> query.as(strict, conn));
-					Assert.assertEquals(error.getSQLState(), "21000");
+					final var error = catchThrowableOfType(SQLException.class, () -> query.as(strict, conn));
+					assertThat(error.getSQLState()).isEqualTo("21000");
 				}
 			}
-			Assert.assertNull(nullFirst.as(parser.first(), conn));
-			Assert.assertNull(nullFirst.as(parser.firstNull(), conn));
-			Assert.assertTrue(nullFirst.as(parser.firstOpt(), conn).isEmpty());
+			assertThat(nullFirst.as(parser.first(), conn)).isNull();
+			assertThat(nullFirst.as(parser.firstNull(), conn)).isNull();
+			assertThat(nullFirst.as(parser.firstOpt(), conn)).isEmpty();
 		}
 	}
 
@@ -267,9 +271,9 @@ public class RowParserTest {
 			var stmt = conn.createStatement();
 			var rs = stmt.executeQuery(LABELS.sql()))
 		{
-			Assert.assertEquals(first.parse(rs, conn), expected);
-			Assert.assertTrue(rs.next());
-			Assert.assertEquals(rs.getString(1), "a");
+			assertThat(first.parse(rs, conn)).isEqualTo(expected);
+			assertThat(rs.next()).isTrue();
+			assertThat(rs.getString(1)).isEqualTo("a");
 		}
 	}
 
@@ -281,10 +285,10 @@ public class RowParserTest {
 		final var query = Query.of("VALUES(CAST(NULL AS VARCHAR(20)))");
 		final var parser = RowParser.string(1);
 		try (var conn = connection()) {
-			Assert.assertNull(query.as(parser.single(), conn));
-			Assert.assertNull(query.as(parser.singleNull(), conn));
-			Assert.assertEquals(query.as(parser.singleOpt(), conn), Optional.empty());
-			Assert.assertEquals(query.as(parser.list(), conn), Collections.singletonList(null));
+			assertThat(query.as(parser.single(), conn)).isNull();
+			assertThat(query.as(parser.singleNull(), conn)).isNull();
+			assertThat(query.as(parser.singleOpt(), conn)).isEqualTo(Optional.empty());
+			assertThat(query.as(parser.list(), conn)).isEqualTo(Collections.singletonList(null));
 		}
 	}
 
@@ -294,16 +298,17 @@ public class RowParserTest {
 		try (var conn = connection()) {
 			final var first = LABELS.as(parser.collection(ArrayList::new), conn);
 			final var second = LABELS.as(parser.collection(ArrayList::new), conn);
-			Assert.assertNotSame(first, second);
-			Assert.assertEquals(first, List.of("b", "a", "b"));
+			assertThat(first).isNotSameAs(second);
+			assertThat(first).isEqualTo(List.of("b", "a", "b"));
 			first.clear();
-			Assert.assertEquals(second, List.of("b", "a", "b"));
-			Assert.assertEquals(LABELS.as(parser.array(String.class), conn), new String[]{"b", "a", "b"});
+			assertThat(second).isEqualTo(List.of("b", "a", "b"));
+			assertThat(LABELS.as(parser.array(String.class), conn)).isEqualTo(new String[]{"b", "a", "b"});
 			final var immutable = LABELS.as(parser.unmodifiableList(), conn);
-			Assert.assertEquals(immutable, List.of("b", "a", "b"));
-			Assert.expectThrows(UnsupportedOperationException.class, () -> immutable.add("c"));
+			assertThat(immutable).isEqualTo(List.of("b", "a", "b"));
+			assertThatExceptionOfType(UnsupportedOperationException.class)
+				.isThrownBy(() -> immutable.add("c"));
 			final var orderedSet = LABELS.as(parser.collection(LinkedHashSet::new), conn);
-			Assert.assertEquals(new ArrayList<>(orderedSet), List.of("b", "a"));
+			assertThat(new ArrayList<>(orderedSet)).isEqualTo(List.of("b", "a"));
 		}
 	}
 
@@ -312,11 +317,12 @@ public class RowParserTest {
 		final var parser = RowParser.string(1);
 		try (var conn = connection()) {
 			final var mutable = LABELS.as(parser.set(), conn);
-			Assert.assertEquals(mutable, Set.of("a", "b"));
-			Assert.assertTrue(mutable.add("c"));
+			assertThat(mutable).isEqualTo(Set.of("a", "b"));
+			assertThat(mutable.add("c")).isTrue();
 			final var immutable = LABELS.as(parser.unmodifiableSet(), conn);
-			Assert.assertEquals(immutable, Set.of("a", "b"));
-			Assert.expectThrows(UnsupportedOperationException.class, () -> immutable.add("c"));
+			assertThat(immutable).isEqualTo(Set.of("a", "b"));
+			assertThatExceptionOfType(UnsupportedOperationException.class)
+				.isThrownBy(() -> immutable.add("c"));
 		}
 	}
 
@@ -336,11 +342,11 @@ public class RowParserTest {
 			""");
 
 		try (var conn = connection()) {
-			Assert.assertEquals(PERSON.as(parser.single(), conn), new Person(7, "seven"));
-			Assert.assertEquals(query.as(renamed.single(), conn), new Person(8, "other"));
-			Assert.assertEquals(query.as(custom.single(), conn), new Person(8, "other!"));
-			Assert.assertSame(Records.parser(Person.class), parser);
-			Assert.assertEquals(query.as(parser.single(), conn), new Person(8, "eight"));
+			assertThat(PERSON.as(parser.single(), conn)).isEqualTo(new Person(7, "seven"));
+			assertThat(query.as(renamed.single(), conn)).isEqualTo(new Person(8, "other"));
+			assertThat(query.as(custom.single(), conn)).isEqualTo(new Person(8, "other!"));
+			assertThat(Records.parser(Person.class)).isSameAs(parser);
+			assertThat(query.as(parser.single(), conn)).isEqualTo(new Person(8, "eight"));
 		}
 	}
 
@@ -351,10 +357,10 @@ public class RowParserTest {
 			RowParser.int32("id"), RowParser.string("name"));
 		try (var conn = connection()) {
 			final var expected = new Person(7, "seven");
-			Assert.assertEquals(PERSON.as(binary.single(), conn), expected);
-			Assert.assertEquals(PERSON.as(fields.single(), conn), expected);
-			Assert.assertEquals(PERSON.as(RowParser.record(Person.class).single(), conn), expected);
-			Assert.assertEquals(PERSON.as(binary.stored("id").single(), conn), new Stored<>(7L, expected));
+			assertThat(PERSON.as(binary.single(), conn)).isEqualTo(expected);
+			assertThat(PERSON.as(fields.single(), conn)).isEqualTo(expected);
+			assertThat(PERSON.as(RowParser.record(Person.class).single(), conn)).isEqualTo(expected);
+			assertThat(PERSON.as(binary.stored("id").single(), conn)).isEqualTo(new Stored<>(7L, expected));
 		}
 	}
 
@@ -362,10 +368,10 @@ public class RowParserTest {
 	public void connectionAwareMappingAndFlatMappingShareContext() throws SQLException {
 		try (var conn = connection()) {
 			final var parser = RowParser.int32("id").map((id, context) -> {
-				Assert.assertSame(context, conn);
+				assertThat(context).isSameAs(conn);
 				return id;
 			}).flatMap(id -> RowParser.string("name").map(name -> new Person(id, name)));
-			Assert.assertEquals(PERSON.as(parser.single(), conn), new Person(7, "seven"));
+			assertThat(PERSON.as(parser.single(), conn)).isEqualTo(new Person(7, "seven"));
 		}
 	}
 
@@ -381,11 +387,11 @@ public class RowParserTest {
 		);
 		try (var conn = connection()) {
 			for (var parser : parsers) {
-				Assert.assertSame(Assert.expectThrows(SQLException.class,
-					() -> PERSON.as(parser.single(), conn)), failure);
+				assertThatThrownBy(() -> PERSON.as(parser.single(), conn))
+					.isSameAs(failure);
 			}
 		}
-		Assert.assertEquals(calls.get(), 0);
+		assertThat(calls.get()).isEqualTo(0);
 	}
 
 	@Test
@@ -393,8 +399,8 @@ public class RowParserTest {
 		final var failure = new SQLException("Mapper failed");
 		final var parser = RowParser.int32("id").map(_ -> { throw failure; });
 		try (var conn = connection()) {
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> PERSON.as(parser.single(), conn)), failure);
+			assertThatThrownBy(() -> PERSON.as(parser.single(), conn))
+				.isSameAs(failure);
 		}
 	}
 
@@ -407,12 +413,12 @@ public class RowParserTest {
 			FROM (VALUES(0))
 			""").on(Param.value("date", date), Param.value("stamp", stamp));
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(RowParser.date("d").single(), conn), date);
-			Assert.assertEquals(query.as(RowParser.date(1).single(), conn), date);
-			Assert.assertEquals(query.as(RowParser.timestamp("t").single(), conn), stamp);
-			Assert.assertEquals(query.as(RowParser.timestamp(2).single(), conn), stamp);
-			Assert.assertEquals(query.as(RowParser.instant("t").single(), conn), nulls ? null : stamp.toInstant());
-			Assert.assertEquals(query.as(RowParser.instant(2).single(), conn), nulls ? null : stamp.toInstant());
+			assertThat(query.as(RowParser.date("d").single(), conn)).isEqualTo(date);
+			assertThat(query.as(RowParser.date(1).single(), conn)).isEqualTo(date);
+			assertThat(query.as(RowParser.timestamp("t").single(), conn)).isEqualTo(stamp);
+			assertThat(query.as(RowParser.timestamp(2).single(), conn)).isEqualTo(stamp);
+			assertThat(query.as(RowParser.instant("t").single(), conn)).isEqualTo(nulls ? null : stamp.toInstant());
+			assertThat(query.as(RowParser.instant(2).single(), conn)).isEqualTo(nulls ? null : stamp.toInstant());
 		}
 	}
 
@@ -420,10 +426,10 @@ public class RowParserTest {
 	public void ofColumnsAndCsvHandleNullsAndQuotedText() throws SQLException {
 		try (var conn = connection()) {
 			final var nullable = Query.of("VALUES(7, CAST(NULL AS VARCHAR(20)))");
-			Assert.assertEquals(nullable.as(RowParser.ofColumns(Arrays::asList).single(), conn), Arrays.asList(7, null));
+			assertThat(nullable.as(RowParser.ofColumns(Arrays::asList).single(), conn)).isEqualTo(Arrays.asList(7, null));
 			final var query = Query.of("VALUES(7, CAST(:name AS VARCHAR(100)))")
 				.on(Param.value("name", "a,\"quoted\"\r\nline"));
-			Assert.assertEquals(query.as(RowParser.csvLine().single(), conn), "\"7\",\"a,\"\"quoted\"\"\r\nline\"");
+			assertThat(query.as(RowParser.csvLine().single(), conn)).isEqualTo("\"7\",\"a,\"\"quoted\"\"\r\nline\"");
 		}
 	}
 

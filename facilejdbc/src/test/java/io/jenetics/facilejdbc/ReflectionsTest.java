@@ -19,11 +19,13 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
 import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.sql.SQLNonTransientException;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -60,20 +62,20 @@ public class ReflectionsTest {
 	@Test
 	public void selectsCanonicalConstructorAndPreservesComponentOrder() throws Exception {
 		final var constructor = Reflections.ctor(Guarded.class);
-		Assert.assertEquals(constructor.getParameterTypes(), new Class<?>[]{int.class, String.class});
+		assertThat(constructor.getParameterTypes()).isEqualTo(new Class<?>[]{int.class, String.class});
 		final var record = Reflections.create(constructor, new Object[]{7, "seven"});
-		Assert.assertEquals(record, new Guarded(7, "seven"));
+		assertThat(record).isEqualTo(new Guarded(7, "seven"));
 		final var components = Guarded.class.getRecordComponents();
-		Assert.assertEquals(Reflections.value(components[0], record), 7);
-		Assert.assertEquals(Reflections.value(components[1], record), "seven");
+		assertThat(Reflections.value(components[0], record)).isEqualTo(7);
+		assertThat(Reflections.value(components[1], record)).isEqualTo("seven");
 	}
 
 	@Test(dataProvider = "constructorFailures")
 	public void constructorFailuresAreUnwrapped(final int value, final Throwable failure) {
 		final var constructor = Reflections.ctor(Guarded.class);
-		final var thrown = Assert.expectThrows(failure.getClass(),
+		final var thrown = catchThrowableOfType(failure.getClass(),
 			() -> Reflections.create(constructor, new Object[]{value, "value"}));
-		Assert.assertSame(thrown, failure);
+		assertThat(thrown).isSameAs(failure);
 	}
 
 	@DataProvider
@@ -85,9 +87,9 @@ public class ReflectionsTest {
 	public void accessorFailuresAreUnwrapped(final int value, final Throwable failure) {
 		final var component = Guarded.class.getRecordComponents()[0];
 		final var record = new Guarded(value, "value");
-		final var thrown = Assert.expectThrows(failure.getClass(),
+		final var thrown = catchThrowableOfType(failure.getClass(),
 			() -> Reflections.value(component, record));
-		Assert.assertSame(thrown, failure);
+		assertThat(thrown).isSameAs(failure);
 	}
 
 	@DataProvider
@@ -98,9 +100,9 @@ public class ReflectionsTest {
 	@Test
 	public void checkedConstructorFailureIsRetainedAsCause() throws Exception {
 		final var constructor = CheckedConstruction.class.getConstructor();
-		final var thrown = Assert.expectThrows(RuntimeException.class,
+		final var thrown = catchThrowableOfType(RuntimeException.class,
 			() -> Reflections.create(constructor, new Object[0]));
-		Assert.assertSame(thrown.getCause(), CHECKED_FAILURE);
+		assertThat(thrown.getCause()).isSameAs(CHECKED_FAILURE);
 	}
 
 
@@ -108,18 +110,18 @@ public class ReflectionsTest {
 	public void inaccessibleAccessorIsReportedAsSqlFailure() {
 		final var record = ReflectionFixtures.hiddenRecord();
 		final var component = record.getClass().getRecordComponents()[0];
-		final var thrown = Assert.expectThrows(SQLNonTransientException.class,
+		final var thrown = catchThrowableOfType(SQLNonTransientException.class,
 			() -> Reflections.value(component, record));
-		Assert.assertTrue(thrown.getCause() instanceof IllegalAccessException);
+		assertThat(thrown.getCause()).isInstanceOf(IllegalAccessException.class);
 	}
 
 	@Test
 	public void inaccessibleConstructorIsReportedWithoutBypassingAccessChecks() {
 		final var constructor = Reflections.ctor(Hidden.class);
-		Assert.assertTrue(Modifier.isPrivate(constructor.getModifiers()));
-		final var thrown = Assert.expectThrows(IllegalArgumentException.class,
+		assertThat(Modifier.isPrivate(constructor.getModifiers())).isTrue();
+		final var thrown = catchThrowableOfType(IllegalArgumentException.class,
 			() -> Reflections.create(constructor, new Object[]{"hidden"}));
-		Assert.assertTrue(thrown.getCause() instanceof IllegalAccessException);
+		assertThat(thrown.getCause()).isInstanceOf(IllegalAccessException.class);
 	}
 
 }

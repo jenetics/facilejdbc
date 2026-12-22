@@ -19,9 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.util.List;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -38,9 +39,9 @@ public class SqlTest {
 	) {
 		final Sql s = Sql.of(string);
 
-		Assert.assertEquals(s.paramNames(), params);
-		Assert.assertEquals(s.string(), sql);
-		Assert.assertEquals(string, s.sql());
+		assertThat(s.paramNames()).isEqualTo(params);
+		assertThat(s.string()).isEqualTo(sql);
+		assertThat(string).isEqualTo(s.sql());
 	}
 
 	@Test(dataProvider = "strings")
@@ -50,7 +51,7 @@ public class SqlTest {
 		final String sql
 	) {
 		final Sql s = Sql.of(string);
-		Assert.assertEquals(string, s.sql());
+		assertThat(string).isEqualTo(s.sql());
 	}
 
 	@DataProvider
@@ -92,9 +93,9 @@ public class SqlTest {
 	) {
 		final var sql = Sql.of(input);
 
-		Assert.assertEquals(sql.paramNames(), names);
-		Assert.assertEquals(sql.string(), expected);
-		Assert.assertEquals(sql.sql(), input);
+		assertThat(sql.paramNames()).isEqualTo(names);
+		assertThat(sql.string()).isEqualTo(expected);
+		assertThat(sql.sql()).isEqualTo(input);
 	}
 
 	@DataProvider
@@ -145,9 +146,9 @@ public class SqlTest {
 	) {
 		final var sql = Sql.of(input);
 
-		Assert.assertEquals(sql.string(), expected);
-		Assert.assertEquals(sql.paramNames(), names);
-		Assert.assertEquals(sql.sql(), input);
+		assertThat(sql.string()).isEqualTo(expected);
+		assertThat(sql.paramNames()).isEqualTo(names);
+		assertThat(sql.sql()).isEqualTo(input);
 	}
 
 	@DataProvider
@@ -178,9 +179,9 @@ public class SqlTest {
 		final var sql = Sql.of("VALUES(\\:literal, :ids, \\:other)")
 			.expand("ids", 2);
 
-		Assert.assertEquals(sql.string(), "VALUES(:literal, ?,?, :other)");
-		Assert.assertEquals(sql.paramNames(), List.of("ids[0]", "ids[1]"));
-		Assert.assertEquals(sql.sql(), "VALUES(\\:literal, :ids[0],:ids[1], \\:other)");
+		assertThat(sql.string()).isEqualTo("VALUES(:literal, ?,?, :other)");
+		assertThat(sql.paramNames()).isEqualTo(List.of("ids[0]", "ids[1]"));
+		assertThat(sql.sql()).isEqualTo("VALUES(\\:literal, :ids[0],:ids[1], \\:other)");
 	}
 
 	@Test
@@ -189,12 +190,9 @@ public class SqlTest {
 			"/* :ids /* :ids */ */ id IN(:ids) -- :ids\nOR id IN(:ids)"
 		).expand("ids", 2);
 
-		Assert.assertEquals(sql.string(),
-			"/* :ids /* :ids */ */ id IN(?,?) -- :ids\nOR id IN(?,?)");
-		Assert.assertEquals(sql.paramNames(),
-			List.of("ids[0]", "ids[1]", "ids[0]", "ids[1]"));
-		Assert.assertEquals(sql.sql(),
-			"/* :ids /* :ids */ */ id IN(:ids[0],:ids[1]) -- :ids\n" +
+		assertThat(sql.string()).isEqualTo("/* :ids /* :ids */ */ id IN(?,?) -- :ids\nOR id IN(?,?)");
+		assertThat(sql.paramNames()).isEqualTo(List.of("ids[0]", "ids[1]", "ids[0]", "ids[1]"));
+		assertThat(sql.sql()).isEqualTo("/* :ids /* :ids */ */ id IN(:ids[0],:ids[1]) -- :ids\n" +
 				"OR id IN(:ids[0],:ids[1])");
 	}
 
@@ -203,14 +201,14 @@ public class SqlTest {
 		final var sql = Sql.of(":ids, :at, :ids").expand("ids", 101);
 		final var placeholders = String.join(",", java.util.Collections.nCopies(101, "?"));
 
-		Assert.assertEquals(sql.string(), placeholders + ", ?, " + placeholders);
-		Assert.assertEquals(sql.paramNames().size(), 203);
-		Assert.assertEquals(sql.paramNames().getFirst(), "ids[0]");
-		Assert.assertEquals(sql.paramNames().get(100), "ids[100]");
-		Assert.assertEquals(sql.paramNames().get(101), "at");
-		Assert.assertEquals(sql.paramNames().get(102), "ids[0]");
-		Assert.assertEquals(sql.paramNames().getLast(), "ids[100]");
-		Assert.assertTrue(sql.sql().contains(":ids[99],:ids[100], :at, :ids[0],:ids[1]"));
+		assertThat(sql.string()).isEqualTo(placeholders + ", ?, " + placeholders);
+		assertThat(sql.paramNames()).hasSize(203);
+		assertThat(sql.paramNames().getFirst()).isEqualTo("ids[0]");
+		assertThat(sql.paramNames().get(100)).isEqualTo("ids[100]");
+		assertThat(sql.paramNames().get(101)).isEqualTo("at");
+		assertThat(sql.paramNames().get(102)).isEqualTo("ids[0]");
+		assertThat(sql.paramNames().getLast()).isEqualTo("ids[100]");
+		assertThat(sql.sql()).contains(":ids[99],:ids[100], :at, :ids[0],:ids[1]");
 	}
 
 }

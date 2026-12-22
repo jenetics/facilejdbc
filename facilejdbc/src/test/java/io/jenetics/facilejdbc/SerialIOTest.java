@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -28,7 +31,6 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.HexFormat;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -41,14 +43,14 @@ public class SerialIOTest {
 		final var bytes = new ByteArrayOutputStream();
 		SerialIO.writeInt(value, new DataOutputStream(bytes));
 		final byte[] expected = HexFormat.of().parseHex(hex);
-		Assert.assertEquals(bytes.toByteArray(), expected);
+		assertThat(bytes.toByteArray()).isEqualTo(expected);
 
 		final byte[] framed = Arrays.copyOf(expected, expected.length + 1);
 		framed[expected.length] = 0x55;
 		final var in = new DataInputStream(new ByteArrayInputStream(framed));
-		Assert.assertEquals(SerialIO.readInt(in), value);
-		Assert.assertEquals(in.readUnsignedByte(), 0x55);
-		Assert.assertEquals(in.available(), 0);
+		assertThat(SerialIO.readInt(in)).isEqualTo(value);
+		assertThat(in.readUnsignedByte()).isEqualTo(0x55);
+		assertThat(in.available()).isEqualTo(0);
 	}
 
 	@DataProvider
@@ -70,10 +72,10 @@ public class SerialIOTest {
 		final var bytes = new ByteArrayOutputStream();
 		SerialIO.writeString(value, new DataOutputStream(bytes));
 		final byte[] encoded = HexFormat.of().parseHex(hex);
-		Assert.assertEquals(bytes.toByteArray(), encoded);
+		assertThat(bytes.toByteArray()).isEqualTo(encoded);
 		final var in = new DataInputStream(new ByteArrayInputStream(encoded));
-		Assert.assertEquals(SerialIO.readString(in), value);
-		Assert.assertEquals(in.available(), 0);
+		assertThat(SerialIO.readString(in)).isEqualTo(value);
+		assertThat(in.available()).isEqualTo(0);
 	}
 
 	@DataProvider
@@ -91,7 +93,8 @@ public class SerialIOTest {
 			final byte[] prefix = new byte[length];
 			Arrays.fill(prefix, (byte)0x80);
 			final var in = new DataInputStream(new ByteArrayInputStream(prefix));
-			Assert.expectThrows(EOFException.class, () -> SerialIO.readInt(in));
+			assertThatExceptionOfType(EOFException.class)
+				.isThrownBy(() -> SerialIO.readInt(in));
 		}
 	}
 
@@ -99,15 +102,17 @@ public class SerialIOTest {
 	public void overlongIntegerIsRejectedWithoutReadingNextValue() throws IOException {
 		final var in = new DataInputStream(new ByteArrayInputStream(
 			HexFormat.of().parseHex("808080808055")));
-		Assert.expectThrows(IOException.class, () -> SerialIO.readInt(in));
-		Assert.assertEquals(in.readUnsignedByte(), 0x55);
+		assertThatExceptionOfType(IOException.class)
+			.isThrownBy(() -> SerialIO.readInt(in));
+		assertThat(in.readUnsignedByte()).isEqualTo(0x55);
 	}
 
 	@Test
 	public void truncatedStringPayloadReportsEndOfInput() {
 		final var in = new DataInputStream(new ByteArrayInputStream(
 			HexFormat.of().parseHex("084142")));
-		Assert.expectThrows(EOFException.class, () -> SerialIO.readString(in));
+		assertThatExceptionOfType(EOFException.class)
+			.isThrownBy(() -> SerialIO.readString(in));
 	}
 
 }

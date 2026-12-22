@@ -19,6 +19,8 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.Connection;
@@ -29,7 +31,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -47,12 +48,12 @@ public class PreparedQueryTest {
 		final var direct = INSERT.on(value("id", 1), value("label", QUOTED));
 		final var lazy = INSERT.on(value("id", 2), Param.lazyValue("label", () -> COMMENTED));
 
-		Assert.assertEquals(direct.sql(), "INSERT INTO sample(id, label) VALUES(?, ?)");
-		Assert.assertEquals(lazy.sql(), direct.sql());
+		assertThat(direct.sql()).isEqualTo("INSERT INTO sample(id, label) VALUES(?, ?)");
+		assertThat(lazy.sql()).isEqualTo(direct.sql());
 		try (var conn = connection()) {
 			direct.executeUpdate(conn);
 			lazy.executeUpdate(conn);
-			Assert.assertEquals(labels(conn), List.of(QUOTED, COMMENTED));
+			assertThat(labels(conn)).isEqualTo(List.of(QUOTED, COMMENTED));
 		}
 	}
 
@@ -62,16 +63,16 @@ public class PreparedQueryTest {
 		final var direct = select.on(Param.values("labels", QUOTED, COMMENTED));
 		final var lazy = select.on(Param.lazyValues("labels", () -> COMMENTED, () -> QUOTED));
 
-		Assert.assertEquals(direct.sql(), "SELECT label FROM sample WHERE label IN(?,?) ORDER BY id");
-		Assert.assertEquals(lazy.sql(), direct.sql());
+		assertThat(direct.sql()).isEqualTo("SELECT label FROM sample WHERE label IN(?,?) ORDER BY id");
+		assertThat(lazy.sql()).isEqualTo(direct.sql());
 		try (var conn = connection()) {
 			INSERT.on(value("id", 1), value("label", QUOTED)).executeUpdate(conn);
 			INSERT.on(value("id", 2), value("label", "unrelated")).executeUpdate(conn);
 			INSERT.on(value("id", 3), value("label", COMMENTED)).executeUpdate(conn);
 
 			final var parser = RowParser.string("label").list();
-			Assert.assertEquals(direct.as(parser, conn), List.of(QUOTED, COMMENTED));
-			Assert.assertEquals(lazy.as(parser, conn), List.of(QUOTED, COMMENTED));
+			assertThat(direct.as(parser, conn)).isEqualTo(List.of(QUOTED, COMMENTED));
+			assertThat(lazy.as(parser, conn)).isEqualTo(List.of(QUOTED, COMMENTED));
 		}
 	}
 
@@ -83,8 +84,8 @@ public class PreparedQueryTest {
 			List.of(value("id", 3), value("label", "last row"))
 		);
 		try (var conn = connection()) {
-			Assert.assertEquals(INSERT.executeUpdate(batch, conn), new int[]{1, 1, 1});
-			Assert.assertEquals(labels(conn), List.of(QUOTED, COMMENTED, "last row"));
+			assertThat(INSERT.executeUpdate(batch, conn)).isEqualTo(new int[]{1, 1, 1});
+			assertThat(labels(conn)).isEqualTo(List.of(QUOTED, COMMENTED, "last row"));
 		}
 	}
 
@@ -94,7 +95,8 @@ public class PreparedQueryTest {
 		final boolean update
 	) throws SQLException {
 		try (var conn = connection(); var query = INSERT.prepareQuery(conn)) {
-			Assert.expectThrows(SQLException.class, () -> execute(
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() -> execute(
 				query, batch, update,
 				List.of(
 					List.of(value("id", 1), value("label", "first")),
@@ -102,12 +104,12 @@ public class PreparedQueryTest {
 				)
 			));
 
-			Assert.assertEquals(labels(conn), List.of("first"));
+			assertThat(labels(conn)).isEqualTo(List.of("first"));
 
 			execute(query, batch, update, List.of(
 				List.of(value("id", 3), value("label", "third"))
 			));
-			Assert.assertEquals(labels(conn), List.of("first", "third"));
+			assertThat(labels(conn)).isEqualTo(List.of("first", "third"));
 		}
 	}
 
@@ -126,7 +128,7 @@ public class PreparedQueryTest {
 			// Query defaults must also survive subsequent execute calls.
 			execute(query, batch, update, List.of(List.of(value("id", 3))));
 
-			Assert.assertEquals(labels(conn), List.of("override", "default", "default"));
+			assertThat(labels(conn)).isEqualTo(List.of("override", "default", "default"));
 		}
 	}
 
@@ -138,7 +140,7 @@ public class PreparedQueryTest {
 			query.executeUpdate(value("id", 1), value("label", null));
 			query.executeUpdate(value("id", 2));
 
-			Assert.assertEquals(labels(conn), Arrays.asList(null, "default"));
+			assertThat(labels(conn)).isEqualTo(Arrays.asList(null, "default"));
 		}
 	}
 
@@ -152,22 +154,21 @@ public class PreparedQueryTest {
 			var query = INSERT.on(Param.lazyValue("id", calls::incrementAndGet))
 				.prepareQuery(conn))
 		{
-			Assert.assertEquals(calls.get(), 0);
+			assertThat(calls.get()).isEqualTo(0);
 
 			execute(query, batch, update, List.of(
 				List.of(value("label", "first")),
 				List.of(value("label", "second"))
 			));
-			Assert.assertEquals(calls.get(), 2);
+			assertThat(calls.get()).isEqualTo(2);
 
 			execute(query, batch, update, List.of(List.of(value("label", "third"))));
-			Assert.assertEquals(calls.get(), 3);
-			Assert.assertEquals(
+			assertThat(calls.get()).isEqualTo(3);
+			assertThat(
 				Query.of("SELECT id FROM sample ORDER BY id")
-					.as(RowParser.int32("id").list(), conn),
-				List.of(1, 2, 3)
-			);
-			Assert.assertEquals(labels(conn), List.of("first", "second", "third"));
+					.as(RowParser.int32("id").list(), conn)
+			).isEqualTo(List.of(1, 2, 3));
+			assertThat(labels(conn)).isEqualTo(List.of("first", "second", "third"));
 		}
 	}
 
@@ -180,9 +181,9 @@ public class PreparedQueryTest {
 		{
 			final var empty = Batch.of(List.of());
 			query.execute(empty);
-			Assert.assertEquals(query.executeUpdate(empty), new int[0]);
+			assertThat(query.executeUpdate(empty)).isEqualTo(new int[0]);
 		}
-		Assert.assertEquals(calls.get(), 0);
+		assertThat(calls.get()).isEqualTo(0);
 	}
 
 	@DataProvider
@@ -203,10 +204,9 @@ public class PreparedQueryTest {
 	) throws SQLException {
 		if (batch) {
 			if (update) {
-				Assert.assertEquals(
-					query.executeUpdate(Batch.of(rows)),
-					rows.stream().mapToInt(_ -> 1).toArray()
-				);
+				assertThat(
+					query.executeUpdate(Batch.of(rows))
+				).isEqualTo(rows.stream().mapToInt(_ -> 1).toArray());
 			} else {
 				query.execute(Batch.of(rows));
 			}
@@ -214,7 +214,7 @@ public class PreparedQueryTest {
 			for (var row : rows) {
 				final var params = row.toArray(SingleParam[]::new);
 				if (update) {
-					Assert.assertEquals(query.executeUpdate(params), 1);
+					assertThat(query.executeUpdate(params)).isEqualTo(1);
 				} else {
 					query.execute(params);
 				}

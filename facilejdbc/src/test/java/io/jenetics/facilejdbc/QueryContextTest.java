@@ -19,6 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.Connection;
@@ -29,7 +33,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -49,41 +52,41 @@ public class QueryContextTest {
 			try (var tx = db.source.open()) {
 				assertUnbound(); // Opening a scope alone must not establish a binding.
 				final var result = tx.call(() -> {
-					Assert.assertEquals(currentMarker(), "bound");
-					Assert.assertFalse(INSERT.on(value("label", "execute")).execute());
+					assertThat(currentMarker()).isEqualTo("bound");
+					assertThat(INSERT.on(value("label", "execute")).execute()).isFalse();
 					tx.run(() -> INSERT.on(value("label", "ignored")).executeInsert());
 					final long id = INSERT.on(value("label", "first")).executeInsert().orElseThrow();
 					final int typedId = INSERT.on(value("label", "typed"))
 						.executeInsert(RowParser.int32(1)).orElseThrow();
-					Assert.assertTrue(typedId > id);
-					Assert.assertEquals(Query.of("UPDATE sample SET label=:label WHERE id=:id")
-						.on(value("label", "updated"), value("id", id)).executeUpdate(), 1);
+					assertThat((long)typedId).isGreaterThan(id);
+					assertThat(Query.of("UPDATE sample SET label=:label WHERE id=:id")
+						.on(value("label", "updated"), value("id", id)).executeUpdate()).isEqualTo(1);
 					INSERT.execute(Batch.of(List.of(value("label", "batch-one")),
 						List.of(value("label", "batch-two"))));
-					Assert.assertEquals(INSERT.executeUpdate(Batch.of(
-						List.of(value("label", "counts-one")), List.of(value("label", "counts-two")))),
-						new int[]{1, 1});
+					assertThat(INSERT.executeUpdate(Batch.of(
+						List.of(value("label", "counts-one")), List.of(value("label", "counts-two"))))).isEqualTo(new int[]{1, 1});
 					try (var prepared = INSERT.prepareQuery()) {
-						Assert.assertEquals(prepared.executeUpdate(value("label", "prepared-one")), 1);
+						assertThat(prepared.executeUpdate(value("label", "prepared-one"))).isEqualTo(1);
 						prepared.execute(value("label", "prepared-two"));
 					}
 					try (var stream = LABELS.as(RowParser.string(1).stream())) {
-						Assert.assertEquals(stream.toList(), expected);
+						assertThat(stream.toList()).isEqualTo(expected);
 					}
 					return LABELS.as(RowParser.string(1).list());
 				});
-				Assert.assertEquals(result, expected);
+				assertThat(result).isEqualTo(expected);
 				assertUnbound();
 				tx.commit();
 			}
-			Assert.assertEquals(db.labels(), expected);
+			assertThat(db.labels()).isEqualTo(expected);
 		}
 		assertUnbound();
 	}
 
 	@Test(dataProvider = "implicitOperations")
 	public void implicitMethodsRequireBoundScope(final SqlRunnable operation) {
-		Assert.expectThrows(IllegalStateException.class, operation::run);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(operation::run);
 	}
 
 	@DataProvider
@@ -108,14 +111,14 @@ public class QueryContextTest {
 			var outer = outerDb.source.open())
 		{
 			outer.run(() -> {
-				Assert.assertEquals(currentMarker(), "outer");
+				assertThat(currentMarker()).isEqualTo("outer");
 				try (var inner = innerDb.source.open()) {
-					Assert.assertEquals(inner.call(QueryContextTest::currentMarker), "inner");
-					Assert.assertEquals(currentMarker(), "outer");
-					inner.run(() -> Assert.assertEquals(currentMarker(), "inner"));
+					assertThat(inner.call(QueryContextTest::currentMarker)).isEqualTo("inner");
+					assertThat(currentMarker()).isEqualTo("outer");
+					inner.run(() -> assertThat(currentMarker()).isEqualTo("inner"));
 					inner.commit();
 				}
-				Assert.assertEquals(currentMarker(), "outer");
+				assertThat(currentMarker()).isEqualTo("outer");
 			});
 			assertUnbound();
 			outer.commit();
@@ -129,12 +132,14 @@ public class QueryContextTest {
 		try (var db = new Database("shared"); var outer = db.source.open()) {
 			outer.run(() -> {
 				try (var child = savepoint ? outer.openSavepoint() : outer.open()) {
-					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
-					Assert.assertEquals(child.call(QueryContextTest::currentMarker), "shared");
-					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(QueryContextTest::currentMarker);
+					assertThat(child.call(QueryContextTest::currentMarker)).isEqualTo("shared");
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(QueryContextTest::currentMarker);
 					child.commit();
 				}
-				Assert.assertEquals(currentMarker(), "shared");
+				assertThat(currentMarker()).isEqualTo("shared");
 			});
 			outer.commit();
 		}
@@ -149,7 +154,7 @@ public class QueryContextTest {
 				final var failure = new SQLException("Inner work failed");
 				outer.run(() -> {
 					INSERT.on(value("label", "outer")).executeUpdate();
-					final var thrown = Assert.expectThrows(SQLException.class, () -> {
+					final var thrown = catchThrowableOfType(SQLException.class, () -> {
 						try (var child = savepoint ? outer.openSavepoint() : outer.open()) {
 							child.run(() -> {
 								INSERT.on(value("label", "inner")).executeUpdate();
@@ -157,14 +162,15 @@ public class QueryContextTest {
 							});
 						}
 					});
-					Assert.assertSame(thrown, failure);
-					Assert.assertEquals(currentMarker(), "outer");
+					assertThat((Throwable)thrown).isSameAs(failure);
+					assertThat(currentMarker()).isEqualTo("outer");
 					INSERT.on(value("label", "after")).executeUpdate();
 				});
 				if (savepoint) outer.commit();
-				else Assert.expectThrows(SQLException.class, outer::commit);
+				else assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(outer::commit);
 			}
-			Assert.assertEquals(db.labels(), savepoint ? List.of("outer", "after") : List.of());
+			assertThat(db.labels()).isEqualTo(savepoint ? List.of("outer", "after") : List.of());
 		}
 		assertUnbound();
 	}
@@ -183,19 +189,19 @@ public class QueryContextTest {
 			outer.run(() -> {
 				try (var inner = innerDb.source.open()) {
 					final SqlRunnable action = () -> {
-						Assert.assertEquals(currentMarker(), "inner");
+						assertThat(currentMarker()).isEqualTo("inner");
 						fail(failure);
 					};
-					final var thrown = Assert.expectThrows(failure.getClass(), () -> {
+					final var thrown = catchThrowableOfType(failure.getClass(), () -> {
 						if (runnable) inner.run(action);
 						else inner.call(() -> { action.run(); return null; });
 					});
-					Assert.assertSame(thrown, failure);
-					Assert.assertEquals(currentMarker(), "outer");
+					assertThat(thrown).isSameAs(failure);
+					assertThat(currentMarker()).isEqualTo("outer");
 					// Binding failure alone must not complete or poison a transaction.
 					inner.commit();
 				}
-				Assert.assertEquals(currentMarker(), "outer");
+				assertThat(currentMarker()).isEqualTo("outer");
 			});
 			outer.commit();
 		}
@@ -216,8 +222,8 @@ public class QueryContextTest {
 	public void topLevelFailureUnbindsAndScopeCanStillBeCompleted() throws SQLException {
 		try (var db = new Database("top"); var tx = db.source.open()) {
 			final var failure = new SQLException("call failed");
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> tx.call(() -> { throw failure; })), failure);
+			assertThatThrownBy(() -> tx.call(() -> { throw failure; }))
+				.isSameAs(failure);
 			assertUnbound();
 			tx.commit();
 		}
@@ -230,21 +236,21 @@ public class QueryContextTest {
 		{
 			tx.run(() -> {
 				INSERT.on(value("label", "ambient")).executeUpdate();
-				Assert.assertEquals(MARKER.as(RowParser.string(1).single(), explicit.observer), "explicit");
-				Assert.assertTrue(INSERT.on(value("label", "explicit"))
-					.executeInsert(RowParser.int64(1), explicit.observer).isPresent());
+				assertThat(MARKER.as(RowParser.string(1).single(), explicit.observer)).isEqualTo("explicit");
+				assertThat(INSERT.on(value("label", "explicit"))
+					.executeInsert(RowParser.int64(1), explicit.observer)).isPresent();
 				try (var prepared = INSERT.prepareQuery(explicit.observer)) {
 					prepared.executeUpdate(value("label", "explicit prepared"));
 				}
-				Assert.assertEquals(currentMarker(), "ambient");
-				Assert.expectThrows(NullPointerException.class,
-					() -> MARKER.as(RowParser.string(1).single(), (Connection)null));
-				Assert.expectThrows(NullPointerException.class,
-					() -> INSERT.prepareQuery((Connection)null));
+				assertThat(currentMarker()).isEqualTo("ambient");
+				assertThatExceptionOfType(NullPointerException.class)
+					.isThrownBy(() -> MARKER.as(RowParser.string(1).single(), (Connection)null));
+				assertThatExceptionOfType(NullPointerException.class)
+					.isThrownBy(() -> INSERT.prepareQuery((Connection)null));
 			});
 			tx.commit();
-			Assert.assertEquals(ambient.labels(), List.of("ambient"));
-			Assert.assertEquals(explicit.labels(), List.of("explicit", "explicit prepared"));
+			assertThat(ambient.labels()).isEqualTo(List.of("ambient"));
+			assertThat(explicit.labels()).isEqualTo(List.of("explicit", "explicit prepared"));
 		}
 	}
 
@@ -260,17 +266,20 @@ public class QueryContextTest {
 				return currentMarker();
 			});
 			final var batch = Batch.of(List.of(label));
-			Assert.expectThrows(IllegalStateException.class, () -> prepared.executeBatch(batch));
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(() -> prepared.executeBatch(batch));
 			outer.run(() -> {
 				inner.run(() -> {
-					Assert.expectThrows(IllegalStateException.class, () -> prepared.executeBatch(batch));
-					Assert.expectThrows(IllegalStateException.class, () -> prepared.executeUpdate(label));
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> prepared.executeBatch(batch));
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> prepared.executeUpdate(label));
 				});
-				Assert.assertEquals(calls.get(), 0);
-				Assert.assertEquals(prepared.executeBatch(batch), new int[]{1});
-				Assert.assertEquals(LABELS.as(RowParser.string(1).list()), List.of("outer"));
+				assertThat(calls.get()).isEqualTo(0);
+				assertThat(prepared.executeBatch(batch)).isEqualTo(new int[]{1});
+				assertThat(LABELS.as(RowParser.string(1).list())).isEqualTo(List.of("outer"));
 			});
-			Assert.assertEquals(calls.get(), 1);
+			assertThat(calls.get()).isEqualTo(1);
 		}
 	}
 
@@ -283,17 +292,17 @@ public class QueryContextTest {
 					List.of(value("label", "first")),
 					List.of(Param.lazyValue("label", () -> {
 						final var marker = currentMarker();
-						Assert.expectThrows(IllegalStateException.class, tx::commit);
+						assertThatExceptionOfType(IllegalStateException.class)
+							.isThrownBy(tx::commit);
 						return marker;
 					})),
 					List.of(Param.lazyValue("label", () -> { throw failure; }))
 				);
-				Assert.assertSame(Assert.expectThrows(SQLException.class,
-					() -> tx.run(() -> INSERT.executeBatch(batch, 2))), failure);
-				Assert.assertEquals(tx.call(() -> LABELS.as(RowParser.string(1).list())),
-					List.of("first", "nested"));
+				assertThatThrownBy(() -> tx.run(() -> INSERT.executeBatch(batch, 2)))
+					.isSameAs(failure);
+				assertThat(tx.call(() -> LABELS.as(RowParser.string(1).list()))).isEqualTo(List.of("first", "nested"));
 			}
-			Assert.assertTrue(db.labels().isEmpty());
+			assertThat(db.labels()).isEmpty();
 		}
 	}
 
@@ -302,14 +311,16 @@ public class QueryContextTest {
 		try (var db = new Database("guard"); var tx = db.source.open()) {
 			tx.run(() -> {
 				INSERT.on(Param.lazyValue("label", () -> {
-					Assert.expectThrows(IllegalStateException.class, tx::openSavepoint);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(tx::openSavepoint);
 					return "saved";
 				})).executeUpdate();
 				final RowParser<String> parser = (row, _) -> {
-					Assert.expectThrows(IllegalStateException.class, tx::commit);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(tx::commit);
 					return row.getString(1);
 				};
-				Assert.assertEquals(LABELS.as(parser.single()), "saved");
+				assertThat(LABELS.as(parser.single())).isEqualTo("saved");
 			});
 			tx.commit();
 		}
@@ -320,9 +331,9 @@ public class QueryContextTest {
 		try (var db = new Database("rollback")) {
 			try (var tx = db.source.open()) {
 				tx.run(() -> INSERT.on(value("label", "uncommitted")).executeUpdate());
-				Assert.assertFalse(tx.connection().isClosed());
+				assertThat(tx.connection().isClosed()).isFalse();
 			}
-			Assert.assertEquals(db.labels(), List.of());
+			assertThat(db.labels()).isEqualTo(List.of());
 		}
 	}
 
@@ -332,21 +343,27 @@ public class QueryContextTest {
 			try (var tx = db.source.open()) {
 				tx.run(() -> {
 					tx.commit();
-					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(QueryContextTest::currentMarker);
 				});
-				Assert.expectThrows(IllegalStateException.class, () -> tx.call(() -> 1));
-				Assert.expectThrows(IllegalStateException.class, () -> tx.run(() -> {}));
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(() -> tx.call(() -> 1));
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(() -> tx.run(() -> {}));
 			}
 			final var closed = db.source.open();
 			try (closed) {
 				closed.run(() -> {
 					final var scope = closed;
 					scope.close();
-					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(QueryContextTest::currentMarker);
 				});
 			}
-			Assert.expectThrows(IllegalStateException.class, () -> closed.call(() -> 1));
-			Assert.expectThrows(IllegalStateException.class, () -> closed.run(() -> {}));
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(() -> closed.call(() -> 1));
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(() -> closed.run(() -> {}));
 		}
 		assertUnbound();
 	}
@@ -354,8 +371,10 @@ public class QueryContextTest {
 	@Test
 	public void callbacksRejectNullWithoutEstablishingBinding() throws SQLException {
 		try (var db = new Database("null"); var tx = db.source.open()) {
-			Assert.expectThrows(NullPointerException.class, () -> tx.call(null));
-			Assert.expectThrows(NullPointerException.class, () -> tx.run(null));
+			assertThatExceptionOfType(NullPointerException.class)
+				.isThrownBy(() -> tx.call(null));
+			assertThatExceptionOfType(NullPointerException.class)
+				.isThrownBy(() -> tx.run(null));
 			assertUnbound();
 			tx.commit();
 		}
@@ -368,16 +387,19 @@ public class QueryContextTest {
 			final var checked = new AtomicInteger();
 			final var thread = tx.call(() -> Thread.ofVirtual().start(() -> {
 				try {
-					Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
-					Assert.expectThrows(IllegalStateException.class, () -> tx.call(() -> 1));
-					Assert.expectThrows(IllegalStateException.class, () -> tx.run(() -> {}));
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(QueryContextTest::currentMarker);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> tx.call(() -> 1));
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> tx.run(() -> {}));
 					checked.incrementAndGet();
 				} catch (Throwable error) { failure.set(error); }
 			}));
 			thread.join();
-			Assert.assertNull(failure.get());
-			Assert.assertEquals(checked.get(), 1);
-			Assert.assertEquals(tx.call(QueryContextTest::currentMarker), "owner");
+			assertThat(failure.get()).isNull();
+			assertThat(checked.get()).isEqualTo(1);
+			assertThat(tx.call(QueryContextTest::currentMarker)).isEqualTo("owner");
 			tx.commit();
 		}
 	}
@@ -387,7 +409,8 @@ public class QueryContextTest {
 	}
 
 	private static void assertUnbound() {
-		Assert.expectThrows(IllegalStateException.class, QueryContextTest::currentMarker);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(QueryContextTest::currentMarker);
 	}
 
 	private static void fail(final Throwable error) throws SQLException {

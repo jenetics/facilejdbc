@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,7 +43,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.rowset.serial.SerialBlob;
 import javax.sql.rowset.serial.SerialClob;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -53,9 +55,9 @@ public class CSVTest {
 		final var blob = new SerialBlob(bytes);
 		try {
 			final var expected = field + "," + field;
-			Assert.assertEquals(CSV.join(new Object[]{bytes, blob}), expected);
-			Assert.assertEquals(CSV.join(new Object[]{bytes, blob}), expected);
-			Assert.assertEquals(blob.length(), bytes.length);
+			assertThat(CSV.join(new Object[]{bytes, blob})).isEqualTo(expected);
+			assertThat(CSV.join(new Object[]{bytes, blob})).isEqualTo(expected);
+			assertThat(blob.length()).isEqualTo(bytes.length);
 		} finally {
 			blob.free();
 		}
@@ -77,9 +79,9 @@ public class CSVTest {
 	{
 		final var clob = new SerialClob(text.toCharArray());
 		try {
-			Assert.assertEquals(CSV.join(List.of(clob)), field);
-			Assert.assertEquals(CSV.join(List.of(clob)), field);
-			Assert.assertEquals(clob.length(), text.length());
+			assertThat(CSV.join(List.of(clob))).isEqualTo(field);
+			assertThat(CSV.join(List.of(clob))).isEqualTo(field);
+			assertThat(clob.length()).isEqualTo(text.length());
 		} finally {
 			clob.free();
 		}
@@ -103,8 +105,8 @@ public class CSVTest {
 		final var blob = new SerialBlob(bytes);
 		final var clob = new SerialClob("α,\"🐈\"\r\n".repeat(2000).toCharArray());
 		try {
-			Assert.assertEquals(CSV.join(new Object[]{blob}), "\"" + "AAH/".repeat(4000) + "\"");
-			Assert.assertEquals(CSV.join(new Object[]{clob}), "\"" + "α,\"\"🐈\"\"\r\n".repeat(2000) + "\"");
+			assertThat(CSV.join(new Object[]{blob})).isEqualTo("\"" + "AAH/".repeat(4000) + "\"");
+			assertThat(CSV.join(new Object[]{clob})).isEqualTo("\"" + "α,\"\"🐈\"\"\r\n".repeat(2000) + "\"");
 		} finally {
 			blob.free();
 			clob.free();
@@ -125,9 +127,9 @@ public class CSVTest {
 			""").on(Param.value("binary", bytes), Param.value("text", text));
 		final var expected = "\"BINARY_VALUE\",\"BLOB_VALUE\",\"CLOB_VALUE\"\r\n" + expectedRow + "\r\n";
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(ResultSetParser.csv(), conn), expected);
-			Assert.assertEquals(query.as(ResultSetParser.csv(), conn), expected);
-			Assert.assertEquals(query.as(RowParser.csvLine().single(), conn), expectedRow);
+			assertThat(query.as(ResultSetParser.csv(), conn)).isEqualTo(expected);
+			assertThat(query.as(ResultSetParser.csv(), conn)).isEqualTo(expected);
+			assertThat(query.as(RowParser.csvLine().single(), conn)).isEqualTo(expectedRow);
 		}
 	}
 
@@ -159,9 +161,9 @@ public class CSVTest {
 		};
 		final var blob = lob(Blob.class, "getBinaryStream", binary);
 		final var nclob = lob(NClob.class, "getCharacterStream", text);
-		Assert.assertEquals(CSV.join(new Object[]{blob, nclob}), "\"AAH/\",\"Grüße 🐈\"");
-		Assert.assertEquals(binaryClosed.get(), 1);
-		Assert.assertEquals(textClosed.get(), 1);
+		assertThat(CSV.join(new Object[]{blob, nclob})).isEqualTo("\"AAH/\",\"Grüße 🐈\"");
+		assertThat(binaryClosed.get()).isEqualTo(1);
+		assertThat(textClosed.get()).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "lobKinds")
@@ -183,11 +185,11 @@ public class CSVTest {
 			};
 			value = lob(Clob.class, "getCharacterStream", reader);
 		}
-		final var thrown = Assert.expectThrows(SQLException.class,
+		final var thrown = catchThrowableOfType(SQLException.class,
 			() -> CSV.join(new Object[]{value}));
-		Assert.assertSame(thrown.getCause(), readFailure);
-		Assert.assertEquals(readFailure.getSuppressed(), new Throwable[]{closeFailure});
-		Assert.assertEquals(closed.get(), 1);
+		assertThat(thrown.getCause()).isSameAs(readFailure);
+		assertThat(readFailure.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(closed.get()).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -203,7 +205,7 @@ public class CSVTest {
 		final var value = lob(type, getter, failure);
 		try (var conn = connection()) {
 			final var query = Query.of("VALUES(CAST(NULL AS BLOB(1)))");
-			final var thrown = Assert.expectThrows(SQLException.class, () -> query.as((rs, c) -> {
+			final var thrown = catchThrowableOfType(SQLException.class, () -> query.as((rs, c) -> {
 				final var wrapped = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
 					new Class<?>[]{ResultSet.class}, (_, method, args) -> {
 						if (method.getName().equals("getObject")) return value;
@@ -212,7 +214,7 @@ public class CSVTest {
 					});
 				return parser.parse(wrapped, c);
 			}, conn));
-			Assert.assertSame(thrown, failure);
+			assertThat((Throwable)thrown).isSameAs(failure);
 		}
 	}
 

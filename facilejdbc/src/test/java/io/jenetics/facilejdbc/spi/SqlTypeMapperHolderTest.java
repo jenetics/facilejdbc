@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc.spi;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
 import java.io.IOException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -30,7 +33,6 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Optional;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -78,27 +80,27 @@ public class SqlTypeMapperHolderTest {
 	public void noProvidersPreserveIdentityAndUnwrapOptionalValues() throws Exception {
 		final var mapper = holder();
 		final var value = new Object();
-		Assert.assertSame(mapper.map(value), value);
-		Assert.assertSame(mapper.map(Optional.of(value)), value);
-		Assert.assertNull(mapper.map(Optional.empty()));
-		Assert.assertNull(mapper.map(null));
+		assertThat(mapper.map(value)).isSameAs(value);
+		assertThat(mapper.map(Optional.of(value))).isSameAs(value);
+		assertThat(mapper.map(Optional.empty())).isNull();
+		assertThat(mapper.map(null)).isNull();
 	}
 
 	@Test
 	public void singleProviderConvertsUnwrappedValuesAndPreservesUnknownValues() throws Exception {
 		final var mapper = holder(FirstMapper.class);
 		final var calls = new ArrayList<String>();
-		Assert.assertEquals(mapper.map(Optional.of(new Request("first", calls))), new Mapped("first"));
-		Assert.assertEquals(calls, List.of("first"));
+		assertThat(mapper.map(Optional.of(new Request("first", calls)))).isEqualTo(new Mapped("first"));
+		assertThat(calls).isEqualTo(List.of("first"));
 		final var unknown = new Object();
-		Assert.assertSame(mapper.map(unknown), unknown);
+		assertThat(mapper.map(unknown)).isSameAs(unknown);
 	}
 
 	@Test
 	public void nullAndEmptyOptionalArePassedToProvider() throws Exception {
 		final var mapper = holder(NullMapper.class);
-		Assert.assertEquals(mapper.map(null), "SQL NULL");
-		Assert.assertEquals(mapper.map(Optional.empty()), "SQL NULL");
+		assertThat(mapper.map(null)).isEqualTo("SQL NULL");
+		assertThat(mapper.map(Optional.empty())).isEqualTo("SQL NULL");
 	}
 
 	@Test(dataProvider = "conversionCases")
@@ -111,16 +113,16 @@ public class SqlTypeMapperHolderTest {
 		final var request = new Request(kind, calls);
 		final var converted = mapper.map(request);
 		switch (kind) {
-			case "first", "second" -> Assert.assertEquals(converted, new Mapped(kind));
-			case "unknown" -> Assert.assertSame(converted, request);
-			case "null" -> Assert.assertNull(converted);
+			case "first", "second" -> assertThat(converted).isEqualTo(new Mapped(kind));
+			case "unknown" -> assertThat(converted).isSameAs(request);
+			case "null" -> assertThat(converted).isNull();
 			case "copy" -> {
-				Assert.assertNotSame(converted, request);
-				Assert.assertEquals(converted, request);
+				assertThat(converted).isNotSameAs(request);
+				assertThat(converted).isEqualTo(request);
 			}
 			default -> throw new AssertionError("Unexpected case: " + kind);
 		}
-		Assert.assertEquals(calls, expectedCalls);
+		assertThat(calls).isEqualTo(expectedCalls);
 	}
 
 	@DataProvider
@@ -138,10 +140,10 @@ public class SqlTypeMapperHolderTest {
 	public void conversionFailureIsNotHiddenByLaterProvider() throws Exception {
 		final var mapper = holder(FirstMapper.class, SecondMapper.class);
 		final var calls = new ArrayList<String>();
-		final var thrown = Assert.expectThrows(IllegalArgumentException.class,
+		final var thrown = catchThrowableOfType(IllegalArgumentException.class,
 			() -> mapper.map(new Request("failure", calls)));
-		Assert.assertSame(thrown, FAILURE);
-		Assert.assertEquals(calls, List.of("first"));
+		assertThat(thrown).isSameAs(FAILURE);
+		assertThat(calls).isEqualTo(List.of("first"));
 	}
 
 	@Test
@@ -149,11 +151,11 @@ public class SqlTypeMapperHolderTest {
 		final var loader = Thread.currentThread().getContextClassLoader();
 		final var instant = Instant.parse("2024-06-07T12:34:56Z");
 		final var expected = instant.atOffset(ZoneOffset.UTC);
-		Assert.assertEquals(SqlTypeMapper.map(instant), expected);
+		assertThat(SqlTypeMapper.map(instant)).isEqualTo(expected);
 		holder();
 		holder(FirstMapper.class, SecondMapper.class);
-		Assert.assertSame(Thread.currentThread().getContextClassLoader(), loader);
-		Assert.assertEquals(SqlTypeMapper.map(instant), expected);
+		assertThat(Thread.currentThread().getContextClassLoader()).isSameAs(loader);
+		assertThat(SqlTypeMapper.map(instant)).isEqualTo(expected);
 	}
 
 	@SafeVarargs

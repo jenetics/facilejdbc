@@ -19,6 +19,8 @@
  */
 package io.jenetics.facilejdbc.testdb.gpx;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
@@ -273,7 +274,8 @@ public class GpxRepositoryTest {
 		assertThat(repository.findByTimeRange(start, end)).containsExactly(storedFirst, storedSecond, storedThird);
 		assertThat(repository.findByTimeRange(middle, end)).containsExactly(storedSecond, storedThird);
 		assertThat(repository.findByTimeRange(start, start)).isEmpty();
-		Assert.expectThrows(IllegalArgumentException.class, () -> repository.findByTimeRange(end, start));
+		assertThatExceptionOfType(IllegalArgumentException.class)
+			.isThrownBy(() -> repository.findByTimeRange(end, start));
 	}
 
 	@Test(dataProvider = "databases")
@@ -341,7 +343,7 @@ public class GpxRepositoryTest {
 				CHECK (href <> 'https://example.org/rejected')
 				""");
 			try {
-				final var error = Assert.expectThrows(SQLException.class, () -> repository.insert(gpx));
+				final var error = catchThrowableOfType(SQLException.class, () -> repository.insert(gpx));
 				assertThat(error.getSQLState()).startsWith("23");
 				assertThat(error.getMessage()).containsIgnoringCase("gpx_test_link");
 			} finally {

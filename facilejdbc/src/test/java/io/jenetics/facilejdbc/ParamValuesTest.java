@@ -19,13 +19,16 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 public class ParamValuesTest {
@@ -36,18 +39,18 @@ public class ParamValuesTest {
 		final var statement = new MockPreparedStatement();
 		final var calls = new AtomicInteger();
 		final ParamValues values = (params, stmt) -> {
-			Assert.assertSame(params, names);
-			Assert.assertSame(stmt, statement);
+			assertThat(params).isSameAs(names);
+			assertThat(stmt).isSameAs(statement);
 			calls.incrementAndGet();
 			stmt.setObject(1, 7);
 			stmt.setObject(2, 7);
 		};
 
 		final var composed = ParamValues.EMPTY.andThen(values).andThen(ParamValues.EMPTY);
-		Assert.assertEquals(calls.get(), 0);
+		assertThat(calls.get()).isEqualTo(0);
 		composed.set(names, statement);
-		Assert.assertEquals(calls.get(), 1);
-		Assert.assertEquals(statement.data, Map.of(1, 7, 2, 7));
+		assertThat(calls.get()).isEqualTo(1);
+		assertThat(statement.data).isEqualTo(Map.of(1, 7, 2, 7));
 	}
 
 	@Test
@@ -63,15 +66,15 @@ public class ParamValuesTest {
 			new Params(List.of(Param.value("id", replacement.get()))).set(params, stmt);
 		};
 		final var composed = first.andThen(after);
-		Assert.assertTrue(order.isEmpty());
+		assertThat(order).isEmpty();
 		final var statement = new MockPreparedStatement();
 		final var names = List.of("id", "tag", "id");
 		composed.set(names, statement);
-		Assert.assertEquals(statement.data, Map.of(1, 2, 2, "base", 3, 2));
+		assertThat(statement.data).isEqualTo(Map.of(1, 2, 2, "base", 3, 2));
 		replacement.set(3);
 		composed.set(names, statement);
-		Assert.assertEquals(statement.data, Map.of(1, 3, 2, "base", 3, 3));
-		Assert.assertEquals(order, List.of("first", "after", "first", "after"));
+		assertThat(statement.data).isEqualTo(Map.of(1, 3, 2, "base", 3, 3));
+		assertThat(order).isEqualTo(List.of("first", "after", "first", "after"));
 	}
 
 	@Test
@@ -80,9 +83,9 @@ public class ParamValuesTest {
 		final var afterCalls = new AtomicInteger();
 		final ParamValues first = (_, _) -> { throw failure; };
 		final ParamValues after = (_, _) -> afterCalls.incrementAndGet();
-		Assert.assertSame(Assert.expectThrows(SQLException.class,
-			() -> first.andThen(after).set(List.of("id"), new MockPreparedStatement())), failure);
-		Assert.assertEquals(afterCalls.get(), 0);
+		assertThatThrownBy(() -> first.andThen(after).set(List.of("id"), new MockPreparedStatement()))
+			.isSameAs(failure);
+		assertThat(afterCalls.get()).isEqualTo(0);
 	}
 
 	@Test
@@ -93,19 +96,21 @@ public class ParamValuesTest {
 		final ParamValues first = (_, stmt) -> { order.add("first"); stmt.setObject(1, 7); };
 		final ParamValues second = (_, _) -> { order.add("second"); throw failure; };
 		final ParamValues third = (_, _) -> order.add("must not run");
-		Assert.assertSame(Assert.expectThrows(SQLException.class,
-			() -> first.andThen(second).andThen(third).set(List.of("id"), statement)), failure);
-		Assert.assertEquals(order, List.of("first", "second"));
-		Assert.assertEquals(statement.data, Map.of(1, 7));
+		assertThatThrownBy(() -> first.andThen(second).andThen(third).set(List.of("id"), statement))
+			.isSameAs(failure);
+		assertThat(order).isEqualTo(List.of("first", "second"));
+		assertThat(statement.data).isEqualTo(Map.of(1, 7));
 	}
 
 	@Test
 	public void nullAfterIsRejectedBeforeAnyBindingRuns() {
 		final var calls = new AtomicInteger();
 		final ParamValues values = (_, _) -> calls.incrementAndGet();
-		Assert.expectThrows(NullPointerException.class, () -> values.andThen(null));
-		Assert.expectThrows(NullPointerException.class, () -> ParamValues.EMPTY.andThen(null));
-		Assert.assertEquals(calls.get(), 0);
+		assertThatExceptionOfType(NullPointerException.class)
+			.isThrownBy(() -> values.andThen(null));
+		assertThatExceptionOfType(NullPointerException.class)
+			.isThrownBy(() -> ParamValues.EMPTY.andThen(null));
+		assertThat(calls.get()).isEqualTo(0);
 	}
 
 }

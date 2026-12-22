@@ -19,6 +19,7 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static java.util.Arrays.asList;
 import static io.jenetics.facilejdbc.Param.lazyValues;
 import static io.jenetics.facilejdbc.Param.value;
@@ -35,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -49,11 +49,8 @@ public class QueryTest {
 		final Query query = Query
 			.of("SELECT * FROM table WHERE id = :id AND name = :name");
 
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM table WHERE id = ? AND name = ?"
-		);
-		Assert.assertEquals(query.paramNames(), asList("id", "name"));
+		assertThat(query.sql()).isEqualTo("SELECT * FROM table WHERE id = ? AND name = ?");
+		assertThat(query.paramNames()).isEqualTo(asList("id", "name"));
 	}
 
 	@Test
@@ -67,7 +64,7 @@ public class QueryTest {
 
 		query.execute(conn);
 
-		Assert.assertEquals(conn.stmt.data, Map.of(1, 7, 2, "Alice", 3, 7));
+		assertThat(conn.stmt.data).isEqualTo(Map.of(1, 7, 2, "Alice", 3, 7));
 	}
 
 	@Test
@@ -78,10 +75,10 @@ public class QueryTest {
 			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""))
 		{
 			final var result = query.as((rs, _) -> {
-				Assert.assertTrue(rs.next());
+				assertThat(rs.next()).isTrue();
 				return List.of(rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4));
 			}, conn);
-			Assert.assertEquals(result, List.of("C:\\", 7, "\\:literal", "it's"));
+			assertThat(result).isEqualTo(List.of("C:\\", 7, "\\:literal", "it's"));
 		}
 	}
 
@@ -100,11 +97,10 @@ public class QueryTest {
 			final var key = Query.of("INSERT INTO sample(label) VALUES ('first'), ('second')")
 				.executeInsert(conn);
 
-			Assert.assertEquals(key.orElseThrow().longValue(), 10L);
-			Assert.assertEquals(
-				Query.of("SELECT id FROM sample ORDER BY id").as(RowParser.int64(1).list(), conn),
-				List.of(10L, 11L)
-			);
+			assertThat(key.orElseThrow().longValue()).isEqualTo(10L);
+			assertThat(
+				Query.of("SELECT id FROM sample ORDER BY id").as(RowParser.int64(1).list(), conn)
+			).isEqualTo(List.of(10L, 11L));
 		}
 	}
 
@@ -112,7 +108,7 @@ public class QueryTest {
 	public void paramSql() {
 		final String sql = "SELECT * FROM table WHERE id = :id AND name = :name";
 		final Query query = Query.of(sql);
-		Assert.assertEquals(query.rawSql(), sql);
+		assertThat(query.rawSql()).isEqualTo(sql);
 	}
 
 	@Test
@@ -138,18 +134,14 @@ public class QueryTest {
 		final var query = Query.of("SELECT * FROM book WHERE id IN(:ids);")
 			.on(values("ids", 1, 2, 3, 4));
 
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2],:ids[3]);"
-		);
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?,?,?,?);"
-		);
+		assertThat(
+			query.rawSql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2],:ids[3]);");
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?,?,?,?);");
 
 		final var conn = new MockConnection();
 		query.execute(conn);
-		Assert.assertEquals(conn.stmt.data, Map.of(1, 1, 2, 2, 3, 3, 4, 4));
+		assertThat(conn.stmt.data).isEqualTo(Map.of(1, 1, 2, 2, 3, 3, 4, 4));
 	}
 
 	@Test(expectedExceptions = IllegalArgumentException.class)
@@ -163,18 +155,12 @@ public class QueryTest {
 		final var query = Query.of("SELECT * FROM book WHERE id IN(:ids);")
 			.on(values("ids", 1));
 
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0]);"
-		);
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?);"
-		);
+		assertThat(query.rawSql()).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0]);");
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?);");
 
 		final var conn = new MockConnection();
 		query.execute(conn);
-		Assert.assertEquals(conn.stmt.data, Map.of(1, 1));
+		assertThat(conn.stmt.data).isEqualTo(Map.of(1, 1));
 	}
 
 	@Test
@@ -182,18 +168,14 @@ public class QueryTest {
 		final var query = Query.of("SELECT * FROM book WHERE id IN(:ids);")
 			.on(lazyValues("ids", () -> 1, () -> 2, () -> 3, () -> 4));
 
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2],:ids[3]);"
-		);
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?,?,?,?);"
-		);
+		assertThat(
+			query.rawSql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2],:ids[3]);");
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?,?,?,?);");
 
 		final var conn = new MockConnection();
 		query.execute(conn);
-		Assert.assertEquals(conn.stmt.data, Map.of(1, 1, 2, 2, 3, 3, 4, 4));
+		assertThat(conn.stmt.data).isEqualTo(Map.of(1, 1, 2, 2, 3, 3, 4, 4));
 	}
 
 	@Test(expectedExceptions = IllegalArgumentException.class)
@@ -207,18 +189,12 @@ public class QueryTest {
 		final var query = Query.of("SELECT * FROM book WHERE id IN(:ids);")
 			.on(lazyValues("ids", () -> 1));
 
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0]);"
-		);
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?);"
-		);
+		assertThat(query.rawSql()).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0]);");
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?);");
 
 		final var conn = new MockConnection();
 		query.execute(conn);
-		Assert.assertEquals(conn.stmt.data, Map.of(1, 1));
+		assertThat(conn.stmt.data).isEqualTo(Map.of(1, 1));
 	}
 
 	@Test
@@ -226,34 +202,24 @@ public class QueryTest {
 		var query = Query
 			.of("SELECT * FROM book WHERE id IN(:ids) AND name LIKE :name;");
 
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?) AND name LIKE ?;"
-		);
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids) AND name LIKE :name;"
-		);
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?) AND name LIKE ?;");
+		assertThat(
+			query.rawSql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(:ids) AND name LIKE :name;");
 
 		query = query.on(values("ids", 1, 2, 3));
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?,?,?) AND name LIKE ?;"
-		);
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2]) AND name LIKE :name;"
-		);
+		assertThat(query.sql()).isEqualTo("SELECT * FROM book WHERE id IN(?,?,?) AND name LIKE ?;");
+		assertThat(
+			query.rawSql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0],:ids[1],:ids[2]) AND name LIKE :name;");
 
 		query = query.on(values("ids[1]", 1, 2, 3));
-		Assert.assertEquals(
-			query.sql(),
-			"SELECT * FROM book WHERE id IN(?,?,?,?,?) AND name LIKE ?;"
-		);
-		Assert.assertEquals(
-			query.rawSql(),
-			"SELECT * FROM book WHERE id IN(:ids[0],:ids[1][0],:ids[1][1],:ids[1][2],:ids[2]) AND name LIKE :name;"
-		);
+		assertThat(
+			query.sql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(?,?,?,?,?) AND name LIKE ?;");
+		assertThat(
+			query.rawSql()
+		).isEqualTo("SELECT * FROM book WHERE id IN(:ids[0],:ids[1][0],:ids[1][1],:ids[1][2],:ids[2]) AND name LIKE :name;");
 	}
 
 	@Test(dataProvider = "serializedQueries")
@@ -268,9 +234,9 @@ public class QueryTest {
 		final var oin = new ObjectInputStream(bin);
 
 		final var restored = (Query)oin.readObject();
-		Assert.assertEquals(restored.sql(), query.sql());
-		Assert.assertEquals(restored.rawSql(), query.rawSql());
-		Assert.assertEquals(restored.paramNames(), query.paramNames());
+		assertThat(restored.sql()).isEqualTo(query.sql());
+		assertThat(restored.rawSql()).isEqualTo(query.rawSql());
+		assertThat(restored.paramNames()).isEqualTo(query.paramNames());
 	}
 
 	@DataProvider

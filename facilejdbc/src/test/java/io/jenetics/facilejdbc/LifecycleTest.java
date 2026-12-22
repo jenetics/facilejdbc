@@ -19,6 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.sql.SQLException;
@@ -27,7 +31,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -42,7 +45,7 @@ public class LifecycleTest {
 		final var closeable = Lifecycle.ExtendedCloseable.of(actions);
 		actions.add(() -> order.add("not owned"));
 		closeable.close();
-		Assert.assertEquals(order, List.of("second", "first"));
+		assertThat(order).isEqualTo(List.of("second", "first"));
 	}
 
 	@Test(dataProvider = "primaryFailures")
@@ -54,10 +57,10 @@ public class LifecycleTest {
 			() -> { order.add("second"); throw secondary; },
 			() -> { order.add("first"); fail(failure); }
 		);
-		final var thrown = Assert.expectThrows(failure.getClass(), closeable::close);
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(order, List.of("first", "second", "last"));
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{secondary});
+		final var thrown = catchThrowableOfType(failure.getClass(), closeable::close);
+		assertThat(thrown).isSameAs(failure);
+		assertThat(order).isEqualTo(List.of("first", "second", "last"));
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{secondary});
 	}
 
 	@DataProvider
@@ -78,8 +81,9 @@ public class LifecycleTest {
 			() -> { throw primary; },
 			() -> { throw primary; }
 		);
-		Assert.assertSame(Assert.expectThrows(IOException.class, closeable::close), primary);
-		Assert.assertEquals(primary.getSuppressed(), new Throwable[]{secondary});
+		assertThatThrownBy(closeable::close)
+			.isSameAs(primary);
+		assertThat(primary.getSuppressed()).isEqualTo(new Throwable[]{secondary});
 	}
 
 	@Test
@@ -92,13 +96,13 @@ public class LifecycleTest {
 			final int index = i;
 			actions.add(() -> { order.add(index); throw failures.get(index); });
 		}
-		final var thrown = Assert.expectThrows(IOException.class,
+		final var thrown = catchThrowableOfType(IOException.class,
 			() -> Lifecycle.ExtendedCloseable.of(actions).close());
-		Assert.assertSame(thrown, failures.getLast());
-		Assert.assertEquals(order, IntStream.iterate(8, i -> i >= 0, i -> i - 1).boxed().toList());
+		assertThat(thrown).isSameAs(failures.getLast());
+		assertThat(order).isEqualTo(IntStream.iterate(8, i -> i >= 0, i -> i - 1).boxed().toList());
 		final var suppressed = thrown.getSuppressed();
-		Assert.assertTrue(suppressed.length > 0);
-		Assert.assertEquals(List.of(suppressed), failures.reversed().subList(1, suppressed.length + 1));
+		assertThat(suppressed).isNotEmpty();
+		assertThat(List.of(suppressed)).isEqualTo(failures.reversed().subList(1, suppressed.length + 1));
 	}
 
 	@Test
@@ -109,8 +113,9 @@ public class LifecycleTest {
 			() -> order.add("must not run"),
 			() -> { order.add("fatal"); throw failure; }
 		);
-		Assert.assertSame(Assert.expectThrows(LinkageError.class, closeable::close), failure);
-		Assert.assertEquals(order, List.of("fatal"));
+		assertThatThrownBy(closeable::close)
+			.isSameAs(failure);
+		assertThat(order).isEqualTo(List.of("fatal"));
 	}
 
 	@Test
@@ -120,12 +125,12 @@ public class LifecycleTest {
 			List.of(() -> order.add("initial"))))
 		{
 			final var resource = new Object();
-			Assert.assertSame(resources.add(resource, value -> {
-				Assert.assertSame(value, resource);
+			assertThat(resources.add(resource, value -> {
+				assertThat(value).isSameAs(resource);
 				order.add("registered");
-			}), resource);
+			})).isSameAs(resource);
 		}
-		Assert.assertEquals(order, List.of("registered", "initial"));
+		assertThat(order).isEqualTo(List.of("registered", "initial"));
 	}
 
 	@Test
@@ -136,7 +141,7 @@ public class LifecycleTest {
 		{
 			resources.add(3, order::add);
 		}
-		Assert.assertEquals(order, List.of(3, 2, 1));
+		assertThat(order).isEqualTo(List.of(3, 2, 1));
 	}
 
 	@Test
@@ -147,21 +152,21 @@ public class LifecycleTest {
 			resources.add("second", order::add);
 			return "payload";
 		});
-		Assert.assertEquals(value.get(), "payload");
-		Assert.assertTrue(order.isEmpty());
+		assertThat(value.get()).isEqualTo("payload");
+		assertThat(order).isEmpty();
 		value.close();
-		Assert.assertEquals(order, List.of("second", "first"));
+		assertThat(order).isEqualTo(List.of("second", "first"));
 	}
 
 	@Test
 	public void failedBuildBeforeAcquisitionPreservesFailure() {
 		final var failure = new SQLException("Acquisition failed");
-		final var thrown = Assert.expectThrows(SQLException.class,
+		final var thrown = catchThrowableOfType(SQLException.class,
 			() -> Lifecycle.Value.<String, SQLException, IOException>build(_ -> {
 				throw failure;
 			}));
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(thrown.getSuppressed().length, 0);
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(thrown.getSuppressed()).isEmpty();
 	}
 
 	@Test
@@ -169,15 +174,15 @@ public class LifecycleTest {
 		final List<String> order = new ArrayList<>();
 		final var failure = new SQLException("Construction failed");
 		final var cleanup = new IOException("Cleanup failed");
-		final var thrown = Assert.expectThrows(SQLException.class,
+		final var thrown = catchThrowableOfType(SQLException.class,
 			() -> Lifecycle.Value.<String, SQLException, IOException>build(resources -> {
 				resources.add("first", order::add);
 				resources.add("second", value -> { order.add(value); throw cleanup; });
 				throw failure;
 			}));
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{cleanup});
-		Assert.assertEquals(order, List.of("second", "first"));
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{cleanup});
+		assertThat(order).isEqualTo(List.of("second", "first"));
 	}
 
 	@Test
@@ -190,14 +195,14 @@ public class LifecycleTest {
 			order.add(v);
 			throw valueFailure;
 		});
-		final var thrown = Assert.expectThrows(SQLException.class, () -> value.<Exception>trying(
+		final var thrown = catchThrowableOfType(SQLException.class, () -> value.<Exception>trying(
 			_ -> { throw failure; },
 			() -> { order.add("fallback first"); throw fallbackFailure; },
 			() -> order.add("fallback second")
 		));
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(order, List.of("fallback second", "fallback first", "value"));
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{fallbackFailure, valueFailure});
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(order).isEqualTo(List.of("fallback second", "fallback first", "value"));
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{fallbackFailure, valueFailure});
 	}
 
 	@Test
@@ -205,9 +210,9 @@ public class LifecycleTest {
 		final List<String> order = new ArrayList<>();
 		final var value = Lifecycle.Value.<String, IOException>of("value", order::add);
 		value.trying(_ -> order.add("initialized"), () -> order.add("fallback"));
-		Assert.assertEquals(order, List.of("initialized"));
+		assertThat(order).isEqualTo(List.of("initialized"));
 		value.close();
-		Assert.assertEquals(order, List.of("initialized", "value"));
+		assertThat(order).isEqualTo(List.of("initialized", "value"));
 	}
 
 	@Test
@@ -215,14 +220,14 @@ public class LifecycleTest {
 		final var failure = new IOException("Close failed");
 		final Lifecycle.ExtendedCloseable<IOException> failing =
 			Lifecycle.ExtendedCloseable.of(() -> { throw failure; });
-		final var thrown = Assert.expectThrows(UncheckedIOException.class,
+		final var thrown = catchThrowableOfType(UncheckedIOException.class,
 			() -> failing.uncheckedClose(UncheckedIOException::new));
-		Assert.assertSame(thrown.getCause(), failure);
+		assertThat(thrown.getCause()).isSameAs(failure);
 
 		final var calls = new AtomicInteger();
 		final Lifecycle.ExtendedCloseable<IOException> successful = calls::incrementAndGet;
 		successful.uncheckedClose(_ -> { throw new AssertionError("Mapper must not run"); });
-		Assert.assertEquals(calls.get(), 1);
+		assertThat(calls.get()).isEqualTo(1);
 	}
 
 	@Test
@@ -232,7 +237,7 @@ public class LifecycleTest {
 		final Lifecycle.ExtendedCloseable<IOException> value = () -> { throw failure; };
 		value.silentClose();
 		value.silentClose(primary);
-		Assert.assertEquals(primary.getSuppressed(), new Throwable[]{failure});
+		assertThat(primary.getSuppressed()).isEqualTo(new Throwable[]{failure});
 	}
 
 	private static void fail(final Throwable failure) throws IOException {

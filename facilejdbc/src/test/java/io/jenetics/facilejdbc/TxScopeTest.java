@@ -19,6 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static java.util.Collections.frequency;
 
 import java.lang.reflect.InvocationHandler;
@@ -39,7 +43,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -54,21 +57,21 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			final var connection = root.connection();
 			try (var child = root.open()) {
-				Assert.assertSame(child.connection(), connection);
+				assertThat(child.connection()).isSameAs(connection);
 				try (var grandchild = child.open()) {
 					grandchild.commit();
 				}
 				child.commit();
 			}
-			Assert.assertEquals(probe.count("commit"), 0);
-			Assert.assertEquals(probe.count("close"), 0);
+			assertThat(probe.count("commit")).isEqualTo(0);
+			assertThat(probe.count("close")).isEqualTo(0);
 			root.commit();
-			Assert.assertFalse(probe.closed);
+			assertThat(probe.closed).isFalse();
 		}
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
-		Assert.assertTrue(probe.autoCommit);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
+		assertThat(probe.autoCommit).isTrue();
 	}
 
 	@Test
@@ -77,17 +80,17 @@ public class TxScopeTest {
 		final var scope = probe.source().open();
 		scope.close();
 		scope.close();
-		Assert.assertEquals(probe.count("commit"), 0);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
-		Assert.assertTrue(probe.autoCommit);
+		assertThat(probe.count("commit")).isEqualTo(0);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
+		assertThat(probe.autoCommit).isTrue();
 	}
 
 	@Test
 	public void failedOuterRollsBackSuccessfulInner() throws SQLException {
 		try (var db = new Database()) {
 			final var failure = new SQLException("Outer failure");
-			final var thrown = Assert.expectThrows(SQLException.class, () -> {
+			final var thrown = catchThrowableOfType(SQLException.class, () -> {
 				try (var outer = db.source.open()) {
 					insert(outer, 1);
 					try (var inner = outer.open()) {
@@ -97,8 +100,8 @@ public class TxScopeTest {
 					throw failure;
 				}
 			});
-			Assert.assertSame(thrown, failure);
-			Assert.assertEquals(db.ids(), List.of());
+			assertThat((Throwable)thrown).isSameAs(failure);
+			assertThat(db.ids()).isEqualTo(List.of());
 		}
 	}
 
@@ -107,15 +110,17 @@ public class TxScopeTest {
 		try (var db = new Database()) {
 			try (var outer = db.source.open()) {
 				insert(outer, 1);
-				Assert.expectThrows(SQLException.class, () -> {
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(() -> {
 					try (var inner = outer.open()) {
 						insert(inner, 2);
 						throw new SQLException("Inner failure");
 					}
 				});
-				Assert.expectThrows(SQLException.class, outer::commit);
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(outer::commit);
 			}
-			Assert.assertEquals(db.ids(), List.of());
+			assertThat(db.ids()).isEqualTo(List.of());
 		}
 	}
 
@@ -124,13 +129,13 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			try (var child = root.open()) {
-				Assert.assertSame(child.connection(), probe.connection);
+				assertThat(child.connection()).isSameAs(probe.connection);
 			}
-			final var error = Assert.expectThrows(SQLException.class, root::commit);
-			Assert.assertTrue(error.getMessage().contains("rollback-only"));
+			final var error = catchThrowableOfType(SQLException.class, root::commit);
+			assertThat(error.getMessage()).contains("rollback-only");
 		}
-		Assert.assertEquals(probe.count("commit"), 0);
-		Assert.assertEquals(probe.count("rollback"), 1);
+		assertThat(probe.count("commit")).isEqualTo(0);
+		assertThat(probe.count("rollback")).isEqualTo(1);
 	}
 
 	@Test
@@ -138,7 +143,8 @@ public class TxScopeTest {
 		try (var db = new Database()) {
 			try (var outer = db.source.open()) {
 				insert(outer, 1);
-				Assert.expectThrows(SQLException.class, () -> {
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(() -> {
 					try (var optional = outer.openSavepoint()) {
 						insert(optional, 2);
 						throw new SQLException("Optional work failed");
@@ -147,7 +153,7 @@ public class TxScopeTest {
 				insert(outer, 3);
 				outer.commit();
 			}
-			Assert.assertEquals(db.ids(), List.of(1, 3));
+			assertThat(db.ids()).isEqualTo(List.of(1, 3));
 		}
 	}
 
@@ -162,7 +168,7 @@ public class TxScopeTest {
 				}
 				// No root commit: both inserts must be rolled back.
 			}
-			Assert.assertEquals(db.ids(), List.of());
+			assertThat(db.ids()).isEqualTo(List.of());
 		}
 	}
 
@@ -171,7 +177,8 @@ public class TxScopeTest {
 		try (var db = new Database()) {
 			try (var root = db.source.open()) {
 				insert(root, 1);
-				Assert.expectThrows(SQLException.class, () -> {
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(() -> {
 					try (var point = root.openSavepoint()) {
 						try (var joined = point.open()) {
 							insert(joined, 2);
@@ -182,7 +189,7 @@ public class TxScopeTest {
 				insert(root, 3);
 				root.commit();
 			}
-			Assert.assertEquals(db.ids(), List.of(1, 3));
+			assertThat(db.ids()).isEqualTo(List.of(1, 3));
 		}
 	}
 
@@ -200,7 +207,7 @@ public class TxScopeTest {
 				}
 				root.commit();
 			}
-			Assert.assertEquals(db.ids(), List.of(1, 2));
+			assertThat(db.ids()).isEqualTo(List.of(1, 2));
 		}
 	}
 
@@ -217,7 +224,7 @@ public class TxScopeTest {
 				commitAndClose(scopes);
 				root.commit();
 			}
-			Assert.assertEquals(db.ids(), IntStream.rangeClosed(0, depth).boxed().toList());
+			assertThat(db.ids()).isEqualTo(IntStream.rangeClosed(0, depth).boxed().toList());
 		}
 	}
 
@@ -225,7 +232,7 @@ public class TxScopeTest {
 	public void deepInnerSuccessDoesNotSurviveOuterFailure() throws SQLException {
 		try (var db = new Database()) {
 			final var failure = new SQLException("Outer failure after deep inner success");
-			final var thrown = Assert.expectThrows(SQLException.class, () -> {
+			final var thrown = catchThrowableOfType(SQLException.class, () -> {
 				try (var root = db.source.open()) {
 					insert(root, 0);
 					final var id = new AtomicInteger(1);
@@ -235,8 +242,8 @@ public class TxScopeTest {
 					throw failure;
 				}
 			});
-			Assert.assertSame(thrown, failure);
-			Assert.assertEquals(db.ids(), List.of());
+			assertThat((Throwable)thrown).isSameAs(failure);
+			assertThat(db.ids()).isEqualTo(List.of());
 		}
 	}
 
@@ -256,7 +263,8 @@ public class TxScopeTest {
 					final var scope = scopes.get(i);
 					try (scope) {
 						if (i + 1 >= rollbackDepth) {
-							Assert.expectThrows(SQLException.class, scope::commit);
+							assertThatExceptionOfType(SQLException.class)
+								.isThrownBy(scope::commit);
 						} else {
 							scope.commit();
 						}
@@ -269,7 +277,7 @@ public class TxScopeTest {
 			final List<Integer> expected = new ArrayList<>(
 				IntStream.range(0, rollbackDepth).boxed().toList());
 			expected.add(1000);
-			Assert.assertEquals(db.ids(), expected);
+			assertThat(db.ids()).isEqualTo(expected);
 		}
 	}
 
@@ -289,7 +297,7 @@ public class TxScopeTest {
 				insert(root, 1000);
 				root.commit();
 			}
-			Assert.assertEquals(db.ids(), List.of(0, 1000));
+			assertThat(db.ids()).isEqualTo(List.of(0, 1000));
 		}
 	}
 
@@ -302,30 +310,32 @@ public class TxScopeTest {
 		final List<TxScope> scopes;
 		try (var root = probe.source().open()) {
 			scopes = openMixedScopes(root, depth,
-				scope -> Assert.assertSame(scope.connection(), probe.connection));
+				scope -> assertThat(scope.connection()).isSameAs(probe.connection));
 			if (committed) {
 				commitAndClose(scopes);
-				Assert.assertEquals(probe.count("commit"), 0);
-				Assert.assertEquals(probe.count("close"), 0);
+				assertThat(probe.count("commit")).isEqualTo(0);
+				assertThat(probe.count("close")).isEqualTo(0);
 				root.commit();
 			} else {
 				final var scope = root;
-				Assert.expectThrows(IllegalStateException.class, scope::close);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(scope::close);
 			}
 		}
 
 		for (var scope : scopes) {
-			Assert.expectThrows(IllegalStateException.class, scope::connection);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(scope::connection);
 			scope.close();
 		}
-		Assert.assertEquals(probe.count("setSavepoint"), depth/3);
-		Assert.assertEquals(probe.count("releaseSavepoint"), committed ? depth/3 : 0);
-		Assert.assertEquals(probe.count("rollbackSavepoint"), 0);
-		Assert.assertEquals(probe.count("commit"), committed ? 1 : 0);
-		Assert.assertEquals(probe.count("rollback"), committed ? 0 : 1);
-		Assert.assertEquals(probe.count("close"), 1);
-		Assert.assertTrue(probe.autoCommit);
-		Assert.assertTrue(probe.closed);
+		assertThat(probe.count("setSavepoint")).isEqualTo(depth/3);
+		assertThat(probe.count("releaseSavepoint")).isEqualTo(committed ? depth/3 : 0);
+		assertThat(probe.count("rollbackSavepoint")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(committed ? 1 : 0);
+		assertThat(probe.count("rollback")).isEqualTo(committed ? 0 : 1);
+		assertThat(probe.count("close")).isEqualTo(1);
+		assertThat(probe.autoCommit).isTrue();
+		assertThat(probe.closed).isTrue();
 	}
 
 	@DataProvider
@@ -364,9 +374,9 @@ public class TxScopeTest {
 			child.commit();
 			child.close();
 			child.close();
-			Assert.assertEquals(probe.count("releaseSavepoint"), 1);
-			Assert.assertEquals(probe.count("rollbackSavepoint"), 0);
-			Assert.assertEquals(probe.count("commit"), 0);
+			assertThat(probe.count("releaseSavepoint")).isEqualTo(1);
+			assertThat(probe.count("rollbackSavepoint")).isEqualTo(0);
+			assertThat(probe.count("commit")).isEqualTo(0);
 			root.commit();
 		}
 	}
@@ -407,8 +417,8 @@ public class TxScopeTest {
 				}
 				root.commit();
 			}
-			Assert.assertEquals(db.ids(), List.of(1, 2, 3, 4));
-			Assert.assertEquals(releases.get(), 1);
+			assertThat(db.ids()).isEqualTo(List.of(1, 2, 3, 4));
+			assertThat(releases.get()).isEqualTo(1);
 		}
 	}
 
@@ -417,14 +427,14 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		final var failure = new SQLFeatureNotSupportedException("Commit unsupported");
 		probe.failures.put("commit", failure);
-		final var thrown = Assert.expectThrows(SQLException.class, () -> {
+		final var thrown = catchThrowableOfType(SQLException.class, () -> {
 			try (var root = probe.source().open()) {
 				root.commit();
 			}
 		});
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "reentrantRootCloses")
@@ -442,10 +452,10 @@ public class TxScopeTest {
 		root.close();
 		root.close();
 
-		Assert.assertEquals(probe.count("commit"), committed ? 1 : 0);
-		Assert.assertEquals(probe.count("rollback"), committed ? 0 : 1);
-		Assert.assertEquals(probe.count("setAutoCommit:true"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("commit")).isEqualTo(committed ? 1 : 0);
+		assertThat(probe.count("rollback")).isEqualTo(committed ? 0 : 1);
+		assertThat(probe.count("setAutoCommit:true")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -464,15 +474,19 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		final var root = probe.source().open();
 		probe.callbacks.put("rollback", () -> {
-			Assert.expectThrows(IllegalStateException.class, root::connection);
-			Assert.expectThrows(IllegalStateException.class, root::open);
-			Assert.expectThrows(IllegalStateException.class, root::openSavepoint);
-			Assert.expectThrows(IllegalStateException.class, root::commit);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::connection);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::open);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::openSavepoint);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::commit);
 			return null;
 		});
 		root.close();
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test
@@ -485,11 +499,11 @@ public class TxScopeTest {
 				return null;
 			});
 			child.close();
-			Assert.assertEquals(probe.count("rollbackSavepoint"), 1);
+			assertThat(probe.count("rollbackSavepoint")).isEqualTo(1);
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
 	}
 
 	@Test
@@ -499,12 +513,13 @@ public class TxScopeTest {
 		final var child = root.open();
 		probe.callbacks.put("rollback", () -> { root.close(); return null; });
 
-		Assert.expectThrows(IllegalStateException.class, root::close);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(root::close);
 		child.close();
 		root.close();
 
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test
@@ -518,14 +533,14 @@ public class TxScopeTest {
 		probe.failures.put("rollback", rollbackFailure);
 		probe.failures.put("close", closeFailure);
 
-		final var thrown = Assert.expectThrows(SQLException.class, root::close);
-		Assert.assertSame(thrown, rollbackFailure);
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{closeFailure});
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("setAutoCommit:true"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
+		final var thrown = catchThrowableOfType(SQLException.class, root::close);
+		assertThat((Throwable)thrown).isSameAs(rollbackFailure);
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
 		root.close();
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 
@@ -535,15 +550,15 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			probe.callback("commit", after, () -> {
 				assertLifecycleBlocked(root);
-				Assert.assertFalse(probe.closed);
+				assertThat(probe.closed).isFalse();
 				return null;
 			});
 			root.commit();
-			Assert.assertFalse(probe.closed);
+			assertThat(probe.closed).isFalse();
 		}
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "callbackTiming")
@@ -555,23 +570,24 @@ public class TxScopeTest {
 			try (var parent = root.open()) {
 				probe.callback("setSavepoint", after, () -> {
 					assertLifecycleBlocked(parent);
-					Assert.expectThrows(IllegalStateException.class, root::close);
-					Assert.assertFalse(probe.closed);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(root::close);
+					assertThat(probe.closed).isFalse();
 					return null;
 				});
 				try (var child = parent.openSavepoint()) {
-					Assert.assertSame(child.connection(), probe.connection);
+					assertThat(child.connection()).isSameAs(probe.connection);
 					child.commit();
 				}
 				parent.commit();
 			}
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("setSavepoint"), 1);
-		Assert.assertEquals(probe.count("releaseSavepoint"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("setSavepoint")).isEqualTo(1);
+		assertThat(probe.count("releaseSavepoint")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "callbackTiming")
@@ -583,18 +599,19 @@ public class TxScopeTest {
 			try (var child = root.openSavepoint()) {
 				probe.callback("releaseSavepoint", after, () -> {
 					assertLifecycleBlocked(child);
-					Assert.expectThrows(IllegalStateException.class, root::close);
-					Assert.assertFalse(probe.closed);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(root::close);
+					assertThat(probe.closed).isFalse();
 					return null;
 				});
 				child.commit();
 			}
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("releaseSavepoint"), 1);
-		Assert.assertEquals(probe.count("rollbackSavepoint"), 0);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("releaseSavepoint")).isEqualTo(1);
+		assertThat(probe.count("rollbackSavepoint")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "callbackTiming")
@@ -605,15 +622,17 @@ public class TxScopeTest {
 		final var root = probe.source().open();
 		probe.callback("commit", after, () -> { root.close(); return null; });
 		try {
-			Assert.expectThrows(IllegalStateException.class, root::commit);
-			Assert.expectThrows(IllegalStateException.class, root::connection);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::commit);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::connection);
 		} finally {
 			root.close();
 		}
 		root.close();
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "callbackTiming")
@@ -624,14 +643,16 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			final var scope = root;
 			probe.callback("setSavepoint", after, () -> { scope.close(); return null; });
-			Assert.expectThrows(IllegalStateException.class, root::openSavepoint);
-			Assert.assertSame(root.connection(), probe.connection);
-			Assert.expectThrows(SQLException.class, root::commit);
+			assertThatExceptionOfType(IllegalStateException.class)
+				.isThrownBy(root::openSavepoint);
+			assertThat(root.connection()).isSameAs(probe.connection);
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(root::commit);
 		}
-		Assert.assertEquals(probe.count("setSavepoint"), 1);
-		Assert.assertEquals(probe.count("rollbackSavepoint"), 0);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("setSavepoint")).isEqualTo(1);
+		assertThat(probe.count("rollbackSavepoint")).isEqualTo(0);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -645,28 +666,36 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			final var child = root.openSavepoint();
 			probe.callbacks.put("rollbackSavepoint", () -> {
-				Assert.expectThrows(IllegalStateException.class, root::close);
-				Assert.assertFalse(probe.closed);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(root::close);
+				assertThat(probe.closed).isFalse();
 				child.close();
 				return null;
 			});
 			child.close();
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("rollbackSavepoint"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("rollbackSavepoint")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	private static void assertLifecycleBlocked(final TxScope scope) {
-		Assert.expectThrows(IllegalStateException.class, scope::close);
-		Assert.expectThrows(IllegalStateException.class, scope::connection);
-		Assert.expectThrows(IllegalStateException.class, scope::open);
-		Assert.expectThrows(IllegalStateException.class, scope::openSavepoint);
-		Assert.expectThrows(IllegalStateException.class, scope::commit);
-		Assert.expectThrows(IllegalStateException.class, () -> scope.call(() -> null));
-		Assert.expectThrows(IllegalStateException.class, () -> scope.run(() -> {}));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(scope::close);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(scope::connection);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(scope::open);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(scope::openSavepoint);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(scope::commit);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> scope.call(() -> null));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> scope.run(() -> {}));
 	}
 
 
@@ -676,18 +705,18 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			root.run(() -> {
 				probe.callback("commit", after, () -> {
-					Assert.expectThrows(IllegalStateException.class,
-						() -> Query.of("VALUES(1)").as(RowParser.int32(1).single()));
-					Assert.expectThrows(IllegalStateException.class,
-						() -> Query.of("VALUES(1)").prepareQuery());
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> Query.of("VALUES(1)").as(RowParser.int32(1).single()));
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(() -> Query.of("VALUES(1)").prepareQuery());
 					return null;
 				});
 				root.commit();
 			});
 		}
-		Assert.assertEquals(probe.count("prepareStatement"), 0);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("prepareStatement")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test(dataProvider = "savepointFailures")
@@ -696,16 +725,17 @@ public class TxScopeTest {
 		final var failure = new SQLException(operation);
 		probe.failures.put(operation, failure);
 		try (var root = probe.source().open()) {
-			final var thrown = Assert.expectThrows(SQLException.class, () -> {
+			final var thrown = catchThrowableOfType(SQLException.class, () -> {
 				try (var child = root.openSavepoint()) {
-					Assert.assertSame(child.connection(), probe.connection);
+					assertThat(child.connection()).isSameAs(probe.connection);
 				}
 			});
-			Assert.assertSame(thrown, failure);
-			Assert.expectThrows(SQLException.class, root::commit);
+			assertThat((Throwable)thrown).isSameAs(failure);
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(root::commit);
 		}
-		Assert.assertEquals(probe.count("commit"), 0);
-		Assert.assertEquals(probe.count("rollback"), 1);
+		assertThat(probe.count("commit")).isEqualTo(0);
+		assertThat(probe.count("rollback")).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -720,14 +750,16 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			try (var child = root.openSavepoint()) {
 				probe.failures.put("releaseSavepoint", failure);
-				Assert.assertSame(Assert.expectThrows(SQLException.class, child::commit), failure);
+				assertThatThrownBy(child::commit)
+					.isSameAs(failure);
 				probe.failures.remove("releaseSavepoint");
 			}
-			Assert.expectThrows(SQLException.class, root::commit);
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(root::commit);
 		}
-		Assert.assertEquals(probe.count("commit"), 0);
-		Assert.assertEquals(probe.count("rollbackSavepoint"), 1);
-		Assert.assertEquals(probe.count("rollback"), 1);
+		assertThat(probe.count("commit")).isEqualTo(0);
+		assertThat(probe.count("rollbackSavepoint")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(1);
 	}
 
 	@Test
@@ -735,15 +767,19 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		try (var root = probe.source().open()) {
 			try (var child = root.open()) {
-				Assert.expectThrows(IllegalStateException.class, root::connection);
-				Assert.expectThrows(IllegalStateException.class, root::open);
-				Assert.expectThrows(IllegalStateException.class, root::commit);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(root::connection);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(root::open);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(root::commit);
 				child.commit();
-				Assert.expectThrows(IllegalStateException.class, root::commit);
+				assertThatExceptionOfType(IllegalStateException.class)
+					.isThrownBy(root::commit);
 			}
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("commit"), 1);
+		assertThat(probe.count("commit")).isEqualTo(1);
 	}
 
 
@@ -753,17 +789,21 @@ public class TxScopeTest {
 		final var root = probe.source().open();
 		final var child = root.openSavepoint();
 		final var grandchild = child.open();
-		Assert.expectThrows(IllegalStateException.class, child::close);
-		Assert.expectThrows(IllegalStateException.class, root::close);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertEquals(probe.count("commit"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
-		Assert.expectThrows(IllegalStateException.class, child::connection);
-		Assert.expectThrows(IllegalStateException.class, grandchild::commit);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::close);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(root::close);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.count("commit")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::connection);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(grandchild::commit);
 		grandchild.close();
 		child.close();
 		root.close();
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test
@@ -773,10 +813,10 @@ public class TxScopeTest {
 		final var root = probe.source().open();
 		final var child = root.open();
 		probe.failures.put("rollback", failure);
-		final var thrown = Assert.expectThrows(IllegalStateException.class, root::close);
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{failure});
-		Assert.assertEquals(probe.count("setAutoCommit:true"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
+		final var thrown = catchThrowableOfType(IllegalStateException.class, root::close);
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{failure});
+		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
 		child.close();
 	}
 
@@ -786,15 +826,21 @@ public class TxScopeTest {
 		final var root = probe.source().open();
 		final var child = root.openSavepoint();
 		child.commit();
-		Assert.expectThrows(IllegalStateException.class, child::connection);
-		Assert.expectThrows(IllegalStateException.class, child::commit);
-		Assert.expectThrows(IllegalStateException.class, child::open);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::connection);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::commit);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::open);
 		child.close();
-		Assert.expectThrows(IllegalStateException.class, child::openSavepoint);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(child::openSavepoint);
 		root.commit();
 		root.close();
-		Assert.expectThrows(IllegalStateException.class, root::connection);
-		Assert.expectThrows(IllegalStateException.class, root::commit);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(root::connection);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(root::commit);
 	}
 
 	@Test
@@ -811,8 +857,8 @@ public class TxScopeTest {
 				}
 			});
 			worker.join();
-			Assert.assertTrue(failure.get() instanceof IllegalStateException);
-			Assert.assertSame(root.connection(), probe.connection);
+			assertThat(failure.get()).isInstanceOf(IllegalStateException.class);
+			assertThat(root.connection()).isSameAs(probe.connection);
 			root.commit();
 		}
 	}
@@ -826,12 +872,12 @@ public class TxScopeTest {
 			? first.connection : second.connection;
 		try (var root = source.open()) {
 			try (var other = source.open()) {
-				Assert.assertNotSame(root.connection(), other.connection());
+				assertThat(root.connection()).isNotSameAs(other.connection());
 			}
 			root.commit();
 		}
-		Assert.assertEquals(first.count("commit"), 1);
-		Assert.assertEquals(second.count("rollback"), 1);
+		assertThat(first.count("commit")).isEqualTo(1);
+		assertThat(second.count("rollback")).isEqualTo(1);
 	}
 
 	@Test
@@ -841,10 +887,10 @@ public class TxScopeTest {
 		try (var root = probe.source().open()) {
 			root.commit();
 		}
-		Assert.assertEquals(probe.count("setAutoCommit:false"), 0);
-		Assert.assertEquals(probe.count("setAutoCommit:true"), 0);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertTrue(probe.closed);
+		assertThat(probe.count("setAutoCommit:false")).isEqualTo(0);
+		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.closed).isTrue();
 	}
 
 	@Test(dataProvider = "initializationFailures")
@@ -854,10 +900,10 @@ public class TxScopeTest {
 		final var closeFailure = new SQLException("Close failed");
 		probe.failures.put(operation, failure);
 		probe.failures.put("close", closeFailure);
-		final var thrown = Assert.expectThrows(SQLException.class, () -> probe.source().open());
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{closeFailure});
-		Assert.assertEquals(probe.count("close"), 1);
+		final var thrown = catchThrowableOfType(SQLException.class, () -> probe.source().open());
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -870,16 +916,16 @@ public class TxScopeTest {
 		final var probe = new Probe();
 		final var failure = new SQLException("Commit failed");
 		probe.failures.put("commit", failure);
-		final var thrown = Assert.expectThrows(SQLException.class, () -> {
+		final var thrown = catchThrowableOfType(SQLException.class, () -> {
 			try (var root = probe.source().open()) {
 				root.commit();
 			}
 		});
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 1);
-		Assert.assertTrue(probe.autoCommit);
-		Assert.assertTrue(probe.closed);
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(1);
+		assertThat(probe.autoCommit).isTrue();
+		assertThat(probe.closed).isTrue();
 	}
 
 	@Test
@@ -890,17 +936,17 @@ public class TxScopeTest {
 		final var closeFailure = new SQLException("Close failed");
 		probe.failures.put("rollback", rollbackFailure);
 		probe.failures.put("close", closeFailure);
-		final var thrown = Assert.expectThrows(SQLException.class, () -> {
+		final var thrown = catchThrowableOfType(SQLException.class, () -> {
 			try (var root = probe.source().open()) {
-				Assert.assertNotNull(root.connection());
+				assertThat(root.connection()).isNotNull();
 				throw workFailure;
 			}
 		});
-		Assert.assertSame(thrown, workFailure);
-		Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{rollbackFailure});
-		Assert.assertEquals(rollbackFailure.getSuppressed(), new Throwable[]{closeFailure});
-		Assert.assertEquals(probe.count("setAutoCommit:true"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat((Throwable)thrown).isSameAs(workFailure);
+		assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{rollbackFailure});
+		assertThat(rollbackFailure.getSuppressed()).isEqualTo(new Throwable[]{closeFailure});
+		assertThat(probe.count("setAutoCommit:true")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	@Test
@@ -910,11 +956,12 @@ public class TxScopeTest {
 		probe.failures.put("setAutoCommit:true", failure);
 		final var root = probe.source().open();
 		root.commit();
-		Assert.assertSame(Assert.expectThrows(SQLException.class, root::close), failure);
+		assertThatThrownBy(root::close)
+			.isSameAs(failure);
 		root.close();
-		Assert.assertEquals(probe.count("commit"), 1);
-		Assert.assertEquals(probe.count("rollback"), 0);
-		Assert.assertEquals(probe.count("close"), 1);
+		assertThat(probe.count("commit")).isEqualTo(1);
+		assertThat(probe.count("rollback")).isEqualTo(0);
+		assertThat(probe.count("close")).isEqualTo(1);
 	}
 
 	private static void insert(final TxScope scope, final int id) throws SQLException {

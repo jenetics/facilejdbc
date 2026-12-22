@@ -19,6 +19,8 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static io.jenetics.facilejdbc.Param.value;
 
 import java.sql.Connection;
@@ -32,7 +34,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -47,10 +48,9 @@ public class RowParserStreamTest {
 		try (var conn = connection(size);
 			var stream = SELECT.as(RowParser.int32(1).stream(), conn))
 		{
-			Assert.assertEquals(
-				stream.parallel().map(i -> i*2).toList(),
-				IntStream.range(0, size).map(i -> i*2).boxed().toList()
-			);
+			assertThat(
+				stream.parallel().map(i -> i*2).toList()
+			).isEqualTo(IntStream.range(0, size).map(i -> i*2).boxed().toList());
 		}
 	}
 
@@ -70,10 +70,10 @@ public class RowParserStreamTest {
 		try (var conn = connection(3);
 			var stream = SELECT.as(parser.stream(), conn))
 		{
-			Assert.assertFalse(stream.isParallel());
-			Assert.assertEquals(parsed.get(), 0);
-			Assert.assertEquals(stream.findFirst().orElseThrow(), Integer.valueOf(0));
-			Assert.assertEquals(parsed.get(), 1);
+			assertThat(stream.isParallel()).isFalse();
+			assertThat(parsed.get()).isEqualTo(0);
+			assertThat(stream.findFirst().orElseThrow()).isEqualTo(Integer.valueOf(0));
+			assertThat(parsed.get()).isEqualTo(1);
 		}
 	}
 
@@ -88,13 +88,12 @@ public class RowParserStreamTest {
 			final var statement = resultSet.get().getStatement();
 
 			try (stream) {
-				Assert.assertEquals(stream.parallel().limit(2).toList(),
-					List.of(0, 1));
+				assertThat(stream.parallel().limit(2).toList()).isEqualTo(List.of(0, 1));
 			}
 
-			Assert.assertTrue(resultSet.get().isClosed());
-			Assert.assertTrue(statement.isClosed());
-			Assert.assertFalse(conn.isClosed());
+			assertThat(resultSet.get().isClosed()).isTrue();
+			assertThat(statement.isClosed()).isTrue();
+			assertThat(conn.isClosed()).isFalse();
 		}
 	}
 
@@ -107,7 +106,7 @@ public class RowParserStreamTest {
 		try (var conn = connection(3);
 			var stream = SELECT.as(parser.stream(), conn))
 		{
-			Assert.assertEquals(stream.parallel().toList(), Arrays.asList(null, 1, null));
+			assertThat(stream.parallel().toList()).isEqualTo(Arrays.asList(null, 1, null));
 		}
 	}
 
@@ -123,9 +122,9 @@ public class RowParserStreamTest {
 		try (var conn = connection(3);
 			var stream = SELECT.as(parser.stream(), conn))
 		{
-			final var thrown = Assert.expectThrows(UncheckedSQLException.class,
+			final var thrown = catchThrowableOfType(UncheckedSQLException.class,
 				() -> stream.parallel().toList());
-			Assert.assertSame(thrown.getCause(), failure);
+			assertThat((Throwable)thrown.getCause()).isSameAs(failure);
 		}
 	}
 

@@ -19,10 +19,11 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.SQLException;
 import java.util.List;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
@@ -41,9 +42,9 @@ public class ParamsTest {
 		));
 		final var stmt = new MockPreparedStatement();
 		params.set(List.of("name", "id", "name"), stmt);
-		Assert.assertEquals(stmt.get(1), "last");
-		Assert.assertEquals(stmt.get(2), 7);
-		Assert.assertEquals(stmt.get(3), "last");
+		assertThat(stmt.get(1)).isEqualTo("last");
+		assertThat(stmt.get(2)).isEqualTo(7);
+		assertThat(stmt.get(3)).isEqualTo("last");
 	}
 
 	@Test
@@ -59,9 +60,9 @@ public class ParamsTest {
 		));
 
 		params.set(List.of("name_2", "name_5", "name_1"), stmt);
-		Assert.assertEquals(stmt.get(1), "value_2");
-		Assert.assertEquals(stmt.get(2), "value_5");
-		Assert.assertEquals(stmt.get(3), "value_1");
+		assertThat(stmt.get(1)).isEqualTo("value_2");
+		assertThat(stmt.get(2)).isEqualTo("value_5");
+		assertThat(stmt.get(3)).isEqualTo("value_1");
 	}
 
 }

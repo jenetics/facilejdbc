@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -38,7 +41,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -68,12 +70,11 @@ public class RowTest {
 				row.getLocalDate(2), row.getLocalDate("event_date"),
 				row.getLocalTime(4), row.getLocalTime("event_time"),
 				row.getInstant(6), row.getInstant("event_stamp"));
-			Assert.assertEquals(row.wasNull(), nulls);
+			assertThat(row.wasNull()).isEqualTo(nulls);
 			return values;
 		};
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(parser.single(), conn),
-				Arrays.asList(date, date, time, time, instant, instant));
+			assertThat(query.as(parser.single(), conn)).isEqualTo(Arrays.asList(date, date, time, time, instant, instant));
 		}
 	}
 
@@ -102,7 +103,7 @@ public class RowTest {
 			row.getOptional(4, UUID.class), row.getOptional("local_stamp", LocalDateTime.class)
 		);
 		try (var conn = connection()) {
-			Assert.assertEquals(query.as(parser.single(), conn), Arrays.asList(
+			assertThat(query.as(parser.single(), conn)).isEqualTo(Arrays.asList(
 				local, local, stamp, stamp, time, time, id, id,
 				Optional.ofNullable(id), Optional.ofNullable(local)
 			));
@@ -120,8 +121,7 @@ public class RowTest {
 			final var query = Query.of("""
 				SELECT 0, FALSE AS flag, CAST(NULL AS INTEGER) FROM (VALUES(0))
 				""");
-			Assert.assertEquals(query.as(parser.single(), conn),
-				List.of(Optional.of(0), Optional.of(false), Optional.empty()));
+			assertThat(query.as(parser.single(), conn)).isEqualTo(List.of(Optional.of(0), Optional.of(false), Optional.empty()));
 		}
 	}
 
@@ -133,15 +133,15 @@ public class RowTest {
 		final var calls = new AtomicInteger();
 		final var rs = (ResultSet)Proxy.newProxyInstance(ResultSet.class.getClassLoader(),
 			new Class<?>[]{ResultSet.class}, (_, method, _) -> {
-				Assert.assertEquals(method.getName(), "getWarnings");
+				assertThat(method.getName()).isEqualTo("getWarnings");
 				return calls.getAndIncrement() == 0 ? first : null;
 			});
 		final var row = ResultSetRow.of(rs);
 		final var parser = RowParser.warnings();
 		final var warnings = parser.parse(row, null);
-		Assert.assertSame(warnings, first);
-		Assert.assertSame(warnings.getNextWarning(), second);
-		Assert.assertNull(parser.parse(row, null));
+		assertThat((Throwable)warnings).isSameAs(first);
+		assertThat((Throwable)warnings.getNextWarning()).isSameAs(second);
+		assertThat((Throwable)parser.parse(row, null)).isNull();
 	}
 
 	@Test(dataProvider = "accessors")
@@ -154,9 +154,9 @@ public class RowTest {
 				throw failure;
 			});
 		final Row row = ResultSetRow.of(rs);
-		Assert.assertSame(Assert.expectThrows(SQLException.class,
-			() -> accessor.apply(row)), failure);
-		Assert.assertEquals(reads.get(), 1);
+		assertThatThrownBy(() -> accessor.apply(row))
+			.isSameAs(failure);
+		assertThat(reads.get()).isEqualTo(1);
 	}
 
 	@DataProvider

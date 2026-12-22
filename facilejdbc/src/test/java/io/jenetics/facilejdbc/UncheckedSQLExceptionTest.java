@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -28,7 +31,6 @@ import java.io.ObjectOutputStream;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 public class UncheckedSQLExceptionTest {
@@ -37,20 +39,20 @@ public class UncheckedSQLExceptionTest {
 	public void constructorsPreserveTypedCauseAndExplicitMessage() {
 		final var cause = new SQLTimeoutException("Database timeout", "HYT00", 7);
 		final var explicit = new UncheckedSQLException("Reading results failed", cause);
-		Assert.assertEquals(explicit.getMessage(), "Reading results failed");
-		Assert.assertSame(explicit.getCause(), cause);
-		Assert.assertSame(new UncheckedSQLException(cause).getCause(), cause);
+		assertThat(explicit.getMessage()).isEqualTo("Reading results failed");
+		assertThat((Throwable)explicit.getCause()).isSameAs(cause);
+		assertThat((Throwable)new UncheckedSQLException(cause).getCause()).isSameAs(cause);
 		final var withoutMessage = new UncheckedSQLException(null, cause);
-		Assert.assertNull(withoutMessage.getMessage());
-		Assert.assertSame(withoutMessage.getCause(), cause);
+		assertThat(withoutMessage.getMessage()).isNull();
+		assertThat((Throwable)withoutMessage.getCause()).isSameAs(cause);
 	}
 
 	@Test
 	public void constructorsRejectMissingCause() {
-		Assert.expectThrows(NullPointerException.class,
-			() -> new UncheckedSQLException((SQLException)null));
-		Assert.expectThrows(NullPointerException.class,
-			() -> new UncheckedSQLException("message", null));
+		assertThatExceptionOfType(NullPointerException.class)
+			.isThrownBy(() -> new UncheckedSQLException((SQLException)null));
+		assertThatExceptionOfType(NullPointerException.class)
+			.isThrownBy(() -> new UncheckedSQLException("message", null));
 	}
 
 	@Test
@@ -67,19 +69,19 @@ public class UncheckedSQLExceptionTest {
 		try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
 			restored = (UncheckedSQLException)in.readObject();
 		}
-		Assert.assertNotSame(restored, original);
-		Assert.assertEquals(restored.getMessage(), original.getMessage());
-		Assert.assertTrue(restored.getCause() instanceof SQLTimeoutException);
-		Assert.assertEquals(restored.getCause().getMessage(), "Database timeout");
-		Assert.assertEquals(restored.getCause().getSQLState(), "HYT00");
-		Assert.assertEquals(restored.getCause().getErrorCode(), 7);
+		assertThat(restored).isNotSameAs(original);
+		assertThat(restored.getMessage()).isEqualTo(original.getMessage());
+		assertThat((Throwable)restored.getCause()).isInstanceOf(SQLTimeoutException.class);
+		assertThat(restored.getCause().getMessage()).isEqualTo("Database timeout");
+		assertThat(restored.getCause().getSQLState()).isEqualTo("HYT00");
+		assertThat(restored.getCause().getErrorCode()).isEqualTo(7);
 		final var next = restored.getCause().getNextException();
-		Assert.assertEquals(next.getMessage(), "Additional detail");
-		Assert.assertEquals(next.getSQLState(), "42000");
-		Assert.assertEquals(next.getErrorCode(), 8);
-		Assert.assertEquals(restored.getSuppressed().length, 1);
-		Assert.assertTrue(restored.getSuppressed()[0] instanceof IOException);
-		Assert.assertEquals(restored.getSuppressed()[0].getMessage(), "Result cleanup failed");
+		assertThat(next.getMessage()).isEqualTo("Additional detail");
+		assertThat(next.getSQLState()).isEqualTo("42000");
+		assertThat(next.getErrorCode()).isEqualTo(8);
+		assertThat(restored.getSuppressed()).hasSize(1);
+		assertThat(restored.getSuppressed()[0]).isInstanceOf(IOException.class);
+		assertThat(restored.getSuppressed()[0].getMessage()).isEqualTo("Result cleanup failed");
 	}
 
 	@Test
@@ -96,7 +98,8 @@ public class UncheckedSQLExceptionTest {
 			out.writeObject(original);
 		}
 		try (var in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
-			Assert.expectThrows(InvalidObjectException.class, in::readObject);
+			assertThatExceptionOfType(InvalidObjectException.class)
+				.isThrownBy(in::readObject);
 		}
 	}
 

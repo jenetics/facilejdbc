@@ -19,6 +19,10 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static io.jenetics.facilejdbc.Param.value;
 
 import java.lang.reflect.Proxy;
@@ -33,7 +37,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -81,21 +84,20 @@ public class NativeBatchTest {
 		);
 		try (var tx = database(postgres).open()) {
 			final var conn = tx.connection();
-			Assert.assertEquals(insert.executeBatch(rows, 2, conn), new int[]{1, 1, 1});
-			Assert.assertEquals(calls.get(), 3);
+			assertThat(insert.executeBatch(rows, 2, conn)).isEqualTo(new int[]{1, 1, 1});
+			assertThat(calls.get()).isEqualTo(3);
 			final var items = List.of(new Item(4, "four"), new Item(5, "five"));
 			final var records = Batch.of(items, Dctor.of(Item.class));
-			Assert.assertEquals(tx.call(() -> INSERT.executeBatch(records)), new int[]{1, 1});
+			assertThat(tx.call(() -> INSERT.executeBatch(records))).isEqualTo(new int[]{1, 1});
 
 			final var update = Query.of("UPDATE sample SET label = :label WHERE id = :id");
-			Assert.assertEquals(tx.call(() -> update.executeBatch(Batch.of(
+			assertThat(tx.call(() -> update.executeBatch(Batch.of(
 				List.of(value("id", 7), value("label", "missing")),
 				List.of(value("id", 1), value("label", "one")),
 				List.of(value("id", 8), value("label", "missing"))
-			), 2)), new int[]{0, 1, 0});
-			Assert.assertEquals(Query.of("SELECT label FROM sample ORDER BY id")
-				.as(RowParser.string(1).list(), conn),
-				List.of("one", "override", "row3", "four", "five"));
+			), 2))).isEqualTo(new int[]{0, 1, 0});
+			assertThat(Query.of("SELECT label FROM sample ORDER BY id")
+				.as(RowParser.string(1).list(), conn)).isEqualTo(List.of("one", "override", "row3", "four", "five"));
 		}
 	}
 
@@ -108,27 +110,33 @@ public class NativeBatchTest {
 				List.of(value("id", 1), value("label", "first")),
 				List.of(value("id", 2), Param.lazyValue("label", () -> {
 					assertExecutionBlocked(query);
-					Assert.expectThrows(IllegalStateException.class, query::close);
+					assertThatExceptionOfType(IllegalStateException.class)
+						.isThrownBy(query::close);
 					return "second";
 				}))
 			);
-			Assert.assertEquals(query.executeBatch(rows), new int[]{1, 1});
-			Assert.assertEquals(query.executeUpdate(value("id", 3), value("label", "third")), 1);
-			Assert.assertEquals(Query.of("SELECT label FROM sample ORDER BY id")
-				.as(RowParser.string(1).list(), tx.connection()),
-				List.of("first", "second", "third"));
+			assertThat(query.executeBatch(rows)).isEqualTo(new int[]{1, 1});
+			assertThat(query.executeUpdate(value("id", 3), value("label", "third"))).isEqualTo(1);
+			assertThat(Query.of("SELECT label FROM sample ORDER BY id")
+				.as(RowParser.string(1).list(), tx.connection())).isEqualTo(List.of("first", "second", "third"));
 		}
 	}
 
 	private static void assertExecutionBlocked(final PreparedQuery query) {
 		final var row = List.of(value("id", 99), value("label", "nested"));
 		final var batch = Batch.of(row);
-		Assert.expectThrows(IllegalStateException.class, () -> query.execute(batch));
-		Assert.expectThrows(IllegalStateException.class, () -> query.executeUpdate(batch));
-		Assert.expectThrows(IllegalStateException.class, () -> query.executeBatch(batch));
-		Assert.expectThrows(IllegalStateException.class, () -> query.executeBatch(batch, 1));
-		Assert.expectThrows(IllegalStateException.class, () -> query.execute(value("id", 99)));
-		Assert.expectThrows(IllegalStateException.class, () -> query.executeUpdate(value("id", 99)));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.execute(batch));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.executeUpdate(batch));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.executeBatch(batch));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.executeBatch(batch, 1));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.execute(value("id", 99)));
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> query.executeUpdate(value("id", 99)));
 	}
 
 	@Test(dataProvider = "databases")
@@ -140,16 +148,19 @@ public class NativeBatchTest {
 					assertExecutionBlocked(query);
 					throw new IllegalArgumentException("iterator failed");
 				};
-				Assert.expectThrows(IllegalArgumentException.class, () -> query.executeBatch(broken));
-				Assert.expectThrows(IllegalArgumentException.class, () -> query.execute(broken));
-				Assert.expectThrows(IllegalArgumentException.class, () -> query.executeUpdate(broken));
+				assertThatExceptionOfType(IllegalArgumentException.class)
+					.isThrownBy(() -> query.executeBatch(broken));
+				assertThatExceptionOfType(IllegalArgumentException.class)
+					.isThrownBy(() -> query.execute(broken));
+				assertThatExceptionOfType(IllegalArgumentException.class)
+					.isThrownBy(() -> query.executeUpdate(broken));
 
 				final var label = Param.lazyValue("label", () -> {
 					assertExecutionBlocked(query);
 					return "ok";
 				});
 				query.execute(value("id", 1), label);
-				Assert.assertEquals(query.executeUpdate(value("id", 2), label), 1);
+				assertThat(query.executeUpdate(value("id", 2), label)).isEqualTo(1);
 			}
 			assertExecutionBlocked(query);
 			query.close();
@@ -162,14 +173,14 @@ public class NativeBatchTest {
 		final var good = List.of(value("id", 1), value("label", "first"));
 		final var bad = List.of(value("id", 2), Param.lazyValue("label", () -> { throw failure; }));
 		try (var tx = database(postgres).open(); var query = INSERT.prepareQuery(tx.connection())) {
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> query.executeBatch(Batch.of(bad))), failure);
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> query.executeBatch(Batch.of(good, bad))), failure);
+			assertThatThrownBy(() -> query.executeBatch(Batch.of(bad)))
+				.isSameAs(failure);
+			assertThatThrownBy(() -> query.executeBatch(Batch.of(good, bad)))
+				.isSameAs(failure);
 			assertExecutionBlocked(query);
-			Assert.assertEquals(INSERT.executeBatch(Batch.of(good), tx.connection()), new int[]{1});
-			Assert.assertEquals(Query.of("SELECT id FROM sample")
-				.as(RowParser.int32(1).single(), tx.connection()), Integer.valueOf(1));
+			assertThat(INSERT.executeBatch(Batch.of(good), tx.connection())).isEqualTo(new int[]{1});
+			assertThat(Query.of("SELECT id FROM sample")
+				.as(RowParser.int32(1).single(), tx.connection())).isEqualTo(Integer.valueOf(1));
 		}
 	}
 
@@ -179,9 +190,9 @@ public class NativeBatchTest {
 		final var good = List.of(value("id", 1), value("label", "first"));
 		final var bad = List.of(value("id", 2), Param.lazyValue("label", () -> { throw failure; }));
 		try (var tx = database(postgres).open(); var query = INSERT.prepareQuery(tx.connection())) {
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> query.executeBatch(Batch.of(good, bad), 1)), failure);
-			Assert.assertEquals(query.executeUpdate(value("id", 2), value("label", "second")), 1);
+			assertThatThrownBy(() -> query.executeBatch(Batch.of(good, bad), 1))
+				.isSameAs(failure);
+			assertThat(query.executeUpdate(value("id", 2), value("label", "second"))).isEqualTo(1);
 		}
 	}
 
@@ -195,21 +206,22 @@ public class NativeBatchTest {
 					return "second";
 				}))
 			);
-			Assert.assertEquals(tx.call(() -> INSERT.executeBatch(rows, 2)), new int[]{1, 1});
+			assertThat(tx.call(() -> INSERT.executeBatch(rows, 2))).isEqualTo(new int[]{1, 1});
 			try (var child = tx.openSavepoint()) {
 				child.run(() -> {
 					try (var query = INSERT.prepareQuery()) {
 						final var label = Param.lazyValue("label", () -> {
 							assertBoundariesBlocked(child);
-							Assert.expectThrows(IllegalStateException.class, tx::close);
+							assertThatExceptionOfType(IllegalStateException.class)
+								.isThrownBy(tx::close);
 							return "third";
 						});
 						query.executeBatch(Batch.of(List.of(value("id", 3), label)));
 					}
 				});
 			}
-			Assert.assertEquals(tx.call(() -> Query.of("SELECT id FROM sample ORDER BY id")
-				.as(RowParser.int32(1).list())), List.of(1, 2));
+			assertThat(tx.call(() -> Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list()))).isEqualTo(List.of(1, 2));
 			tx.commit();
 		}
 	}
@@ -229,8 +241,8 @@ public class NativeBatchTest {
 					INSERT.on(value("id", 3), label).executeUpdate(conn);
 				});
 			}
-			Assert.assertEquals(Query.of("SELECT id FROM sample ORDER BY id")
-				.as(RowParser.int32(1).list(), conn), List.of(1, 2, 3));
+			assertThat(Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list(), conn)).isEqualTo(List.of(1, 2, 3));
 			tx.commit();
 		}
 	}
@@ -256,7 +268,8 @@ public class NativeBatchTest {
 				INSERT.execute(Batch.of(List.of(value("id", 3), label)), conn);
 
 				// A failed batch releases the guard of the outer transaction.
-				Assert.expectThrows(SQLException.class, () -> INSERT.executeBatch(
+				assertThatExceptionOfType(SQLException.class)
+					.isThrownBy(() -> INSERT.executeBatch(
 					Batch.of(List.of(value("id", 4), Param.lazyValue("label", () -> {
 						throw new SQLException("Binding failed");
 					}))), conn));
@@ -265,8 +278,8 @@ public class NativeBatchTest {
 				child.commit();
 			}
 
-			Assert.assertEquals(Query.of("SELECT id FROM sample ORDER BY id")
-				.as(RowParser.int32(1).list(), conn), List.of(1, 2, 3));
+			assertThat(Query.of("SELECT id FROM sample ORDER BY id")
+				.as(RowParser.int32(1).list(), conn)).isEqualTo(List.of(1, 2, 3));
 			other.commit();
 		}
 	}
@@ -290,8 +303,8 @@ public class NativeBatchTest {
 			INSERT.executeUpdate(Batch.of(List.of(new Item(2, "b")), dctor), pooled);
 			INSERT.executeBatch(Batch.of(List.of(new Item(3, "c")), dctor), pooled);
 
-			Assert.assertEquals(seen.size(), 3);
-			seen.forEach(conn -> Assert.assertSame(conn, pooled));
+			assertThat(seen).hasSize(3);
+			seen.forEach(conn -> assertThat(conn).isSameAs(pooled));
 		}
 	}
 
@@ -318,21 +331,24 @@ public class NativeBatchTest {
 		);
 		try (var query = new PreparedQuery(statement, List.of(), ParamValues.EMPTY)) {
 			final var batch = Batch.of(List.of(List.<SingleParam>of()));
-			Assert.assertSame(Assert.expectThrows(SQLException.class,
-				() -> query.executeBatch(batch)), failure);
-			Assert.assertEquals(calls.subList(calls.size() - 2, calls.size()),
-				List.of("clearBatch", "close"));
+			assertThatThrownBy(() -> query.executeBatch(batch))
+				.isSameAs(failure);
+			assertThat(calls.subList(calls.size() - 2, calls.size())).isEqualTo(List.of("clearBatch", "close"));
 			final int count = calls.size();
 			assertExecutionBlocked(query);
-			Assert.assertEquals(calls.size(), count);
+			assertThat(calls).hasSize(count);
 		}
 	}
 
 	private static void assertBoundariesBlocked(final TxScope tx) {
-		Assert.expectThrows(IllegalStateException.class, tx::commit);
-		Assert.expectThrows(IllegalStateException.class, tx::open);
-		Assert.expectThrows(IllegalStateException.class, tx::openSavepoint);
-		Assert.expectThrows(IllegalStateException.class, tx::close);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(tx::commit);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(tx::open);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(tx::openSavepoint);
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(tx::close);
 	}
 
 	@Test(dataProvider = "databases")
@@ -340,11 +356,11 @@ public class NativeBatchTest {
 		try (var conn = database(postgres).connection()) {
 			conn.setAutoCommit(false);
 			final var row = List.of(value("id", 1), value("label", "duplicate"));
-			Assert.expectThrows(BatchUpdateException.class,
-				() -> INSERT.executeBatch(Batch.of(row, row), 1, conn));
+			assertThatExceptionOfType(BatchUpdateException.class)
+				.isThrownBy(() -> INSERT.executeBatch(Batch.of(row, row), 1, conn));
 			conn.rollback();
-			Assert.assertEquals(Query.of("SELECT count(*) FROM sample")
-				.as(RowParser.int32(1).single(), conn), Integer.valueOf(0));
+			assertThat(Query.of("SELECT count(*) FROM sample")
+				.as(RowParser.int32(1).single(), conn)).isEqualTo(Integer.valueOf(0));
 		}
 	}
 
@@ -365,11 +381,11 @@ public class NativeBatchTest {
 		);
 		try (var query = new PreparedQuery(statement, List.of(), ParamValues.EMPTY)) {
 			final var batch = Batch.of(List.of(List.<SingleParam>of()));
-			final var thrown = Assert.expectThrows(BatchUpdateException.class,
+			final var thrown = catchThrowableOfType(BatchUpdateException.class,
 				() -> query.executeBatch(batch));
-			Assert.assertSame(thrown, failure);
-			Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{cleanup});
-			Assert.assertEquals(closed.get(), 1);
+			assertThat((Throwable)thrown).isSameAs(failure);
+			assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{cleanup});
+			assertThat(closed.get()).isEqualTo(1);
 		}
 	}
 
@@ -395,13 +411,13 @@ public class NativeBatchTest {
 				List.of(value("id", 1)),
 				List.of(Param.lazyValue("id", () -> { throw binding; }))
 			);
-			final var thrown = Assert.expectThrows(SQLException.class, () -> query.executeBatch(rows));
-			Assert.assertSame(thrown, binding);
-			Assert.assertEquals(thrown.getSuppressed(), new Throwable[]{cleanup, close});
+			final var thrown = catchThrowableOfType(SQLException.class, () -> query.executeBatch(rows));
+			assertThat((Throwable)thrown).isSameAs(binding);
+			assertThat(thrown.getSuppressed()).isEqualTo(new Throwable[]{cleanup, close});
 			assertExecutionBlocked(query);
-			Assert.assertEquals(pending.get(), 1);
+			assertThat(pending.get()).isEqualTo(1);
 		}
-		Assert.assertEquals(closed.get(), 1);
+		assertThat(closed.get()).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -427,13 +443,13 @@ public class NativeBatchTest {
 			}
 		);
 		final var batch = Batch.of(List.of(List.<SingleParam>of()));
-		final var thrown = Assert.expectThrows(SQLException.class, () -> {
+		final var thrown = catchThrowableOfType(SQLException.class, () -> {
 			try (var query = new PreparedQuery(statement, List.of(), ParamValues.EMPTY)) {
 				query.executeBatch(batch);
 			}
 		});
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(thrown.getSuppressed().length, 0);
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(thrown.getSuppressed()).isEmpty();
 	}
 
 	@DataProvider
@@ -462,7 +478,7 @@ public class NativeBatchTest {
 			(_, method, _) -> switch (method.getName()) {
 				case "getConnection", "clearParameters", "addBatch", "clearBatch" -> null;
 				case "execute", "executeUpdate", "executeBatch" -> {
-					Assert.assertEquals(method.getName(), operation);
+					assertThat(method.getName()).isEqualTo(operation);
 					throw failure;
 				}
 				case "close" -> { closed.incrementAndGet(); throw failure; }
@@ -472,14 +488,14 @@ public class NativeBatchTest {
 		final var connection = (Connection)Proxy.newProxyInstance(
 			Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
 			(_, method, _) -> {
-				Assert.assertEquals(method.getName(), "prepareStatement");
+				assertThat(method.getName()).isEqualTo("prepareStatement");
 				return statement;
 			}
 		);
 		final var batch = Batch.of(List.of(List.<SingleParam>of()));
-		Assert.assertSame(Assert.expectThrows(SQLException.class,
-			() -> execution.execute(batch, connection)), failure);
-		Assert.assertEquals(closed.get(), 1);
+		assertThatThrownBy(() -> execution.execute(batch, connection))
+			.isSameAs(failure);
+		assertThat(closed.get()).isEqualTo(1);
 	}
 
 	@Test
@@ -503,18 +519,20 @@ public class NativeBatchTest {
 		);
 		final var row = List.<SingleParam>of();
 		try (var query = new PreparedQuery(statement, List.of(), ParamValues.EMPTY)) {
-			Assert.assertEquals(query.executeBatch(Batch.of(List.of())), new int[0]);
-			Assert.expectThrows(IllegalArgumentException.class, () -> query.executeBatch(Batch.of(row), 0));
-			Assert.expectThrows(IllegalArgumentException.class, () -> query.executeBatch(Batch.of(row), -1));
-			Assert.assertTrue(sizes.isEmpty());
+			assertThat(query.executeBatch(Batch.of(List.of()))).isEqualTo(new int[0]);
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.executeBatch(Batch.of(row), 0));
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.executeBatch(Batch.of(row), -1));
+			assertThat(sizes).isEmpty();
 			final var rows = Batch.of(row, row, row, row);
 			final int[] counts = query.executeBatch(rows, 2);
-			Assert.assertEquals(sizes, List.of(2, 2));
+			assertThat(sizes).isEqualTo(List.of(2, 2));
 			final int unknown = Statement.SUCCESS_NO_INFO;
-			Assert.assertEquals(counts, new int[]{unknown, unknown, unknown, unknown});
+			assertThat(counts).isEqualTo(new int[]{unknown, unknown, unknown, unknown});
 			query.executeBatch(rows, 3);
 			query.executeBatch(rows);
-			Assert.assertEquals(sizes, List.of(2, 2, 3, 1, 4));
+			assertThat(sizes).isEqualTo(List.of(2, 2, 3, 1, 4));
 		}
 	}
 

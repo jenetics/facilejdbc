@@ -19,6 +19,9 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static java.util.Collections.frequency;
 
 import java.lang.reflect.InvocationHandler;
@@ -32,7 +35,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -49,16 +51,16 @@ public class QueryPreparationTest {
 			throw failure;
 		});
 		final var connection = proxy(Connection.class, (_, method, _) -> {
-			Assert.assertEquals(method.getName(), "prepareStatement");
+			assertThat(method.getName()).isEqualTo("prepareStatement");
 			return statement;
 		});
 		final var query = Query.of("INSERT INTO sample VALUES(:id)").withFetchSize(10);
-		final var thrown = Assert.expectThrows(SQLException.class,
+		final var thrown = catchThrowableOfType(SQLException.class,
 			() -> query.executeBatch(Batch.of(List.of()), connection));
 
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(thrown.getSuppressed().length, 0);
-		Assert.assertEquals(calls, List.of("setFetchSize", "close"));
+		assertThat((Throwable)thrown).isSameAs(failure);
+		assertThat(thrown.getSuppressed()).isEmpty();
+		assertThat(calls).isEqualTo(List.of("setFetchSize", "close"));
 	}
 
 	@Test
@@ -69,8 +71,8 @@ public class QueryPreparationTest {
 		final Batch batch = () -> { throw new AssertionError("Unexpected iteration"); };
 		final var query = Query.of("INSERT INTO sample VALUES(:id)");
 		for (int size : new int[]{0, -1}) {
-			Assert.expectThrows(IllegalArgumentException.class,
-				() -> query.executeBatch(batch, size, connection));
+			assertThatExceptionOfType(IllegalArgumentException.class)
+				.isThrownBy(() -> query.executeBatch(batch, size, connection));
 		}
 	}
 
@@ -102,10 +104,10 @@ public class QueryPreparationTest {
 			return null;
 		});
 		final var connection = proxy(Connection.class, (_, method, args) -> {
-			Assert.assertEquals(method.getName(), "prepareStatement");
-			Assert.assertEquals(args.length, preparation == Preparation.INSERT ? 2 : 1);
+			assertThat(method.getName()).isEqualTo("prepareStatement");
+			assertThat(args).hasSize(preparation == Preparation.INSERT ? 2 : 1);
 			if (preparation == Preparation.INSERT) {
-				Assert.assertEquals(args[1], Statement.RETURN_GENERATED_KEYS);
+				assertThat(args[1]).isEqualTo(Statement.RETURN_GENERATED_KEYS);
 			}
 			return statement;
 		});
@@ -114,7 +116,7 @@ public class QueryPreparationTest {
 			.withFetchSize(10)
 			.withTimeout(Duration.ofSeconds(5));
 
-		final var thrown = Assert.expectThrows(Exception.class, () -> {
+		final var thrown = catchThrowableOfType(Exception.class, () -> {
 			switch (preparation) {
 				case QUERY -> query.execute(connection);
 				case INSERT -> query.executeInsert(connection);
@@ -122,12 +124,11 @@ public class QueryPreparationTest {
 			}
 		});
 
-		Assert.assertSame(thrown, failure);
-		Assert.assertEquals(frequency(calls, "close"), 1);
-		Assert.assertEquals(
-			thrown.getSuppressed(),
-			closeFails ? new Throwable[]{closeFailure} : new Throwable[0]
-		);
+		assertThat(thrown).isSameAs(failure);
+		assertThat(frequency(calls, "close")).isEqualTo(1);
+		assertThat(
+			thrown.getSuppressed()
+		).isEqualTo(closeFails ? new Throwable[]{closeFailure} : new Throwable[0]);
 	}
 
 	@DataProvider
@@ -159,7 +160,7 @@ public class QueryPreparationTest {
 			return null;
 		});
 		final var connection = proxy(Connection.class, (_, method, _) -> {
-			Assert.assertEquals(method.getName(), "prepareStatement");
+			assertThat(method.getName()).isEqualTo("prepareStatement");
 			return statement;
 		});
 
@@ -169,11 +170,11 @@ public class QueryPreparationTest {
 			.withTimeout(Duration.ofSeconds(5))
 			.prepareQuery(connection))
 		{
-			Assert.assertNotNull(prepared);
-			Assert.assertEquals(calls, List.of("setFetchSize", "setQueryTimeout"));
+			assertThat(prepared).isNotNull();
+			assertThat(calls).isEqualTo(List.of("setFetchSize", "setQueryTimeout"));
 		}
 
-		Assert.assertEquals(calls, List.of("setFetchSize", "setQueryTimeout", "close"));
+		assertThat(calls).isEqualTo(List.of("setFetchSize", "setQueryTimeout", "close"));
 	}
 
 	@Test(dataProvider = "validTimeouts")
@@ -186,21 +187,21 @@ public class QueryPreparationTest {
 			if (method.getName().equals("setQueryTimeout")) {
 				timeouts.add((Integer)args[0]);
 			} else {
-				Assert.assertEquals(method.getName(), "close");
+				assertThat(method.getName()).isEqualTo("close");
 			}
 			return null;
 		});
 		final var connection = proxy(Connection.class, (_, method, _) -> {
-			Assert.assertEquals(method.getName(), "prepareStatement");
+			assertThat(method.getName()).isEqualTo("prepareStatement");
 			return statement;
 		});
 		final var query = Query.of("VALUES(1)").withTimeout(timeout);
 
 		try (var prepared = query.prepareQuery(connection)) {
-			Assert.assertNotNull(prepared);
-			Assert.assertEquals(timeouts, expected == null ? List.of() : List.of(expected));
+			assertThat(prepared).isNotNull();
+			assertThat(timeouts).isEqualTo(expected == null ? List.of() : List.of(expected));
 		}
-		Assert.assertEquals(query.timeout(), Optional.ofNullable(timeout));
+		assertThat(query.timeout()).isEqualTo(Optional.ofNullable(timeout));
 	}
 
 	@DataProvider
@@ -219,8 +220,8 @@ public class QueryPreparationTest {
 
 	@Test(dataProvider = "invalidTimeouts")
 	public void rejectsInvalidTimeoutBeforePreparation(final Duration timeout) {
-		Assert.expectThrows(IllegalArgumentException.class,
-			() -> Query.of("VALUES(1)").withTimeout(timeout));
+		assertThatExceptionOfType(IllegalArgumentException.class)
+			.isThrownBy(() -> Query.of("VALUES(1)").withTimeout(timeout));
 	}
 
 	@DataProvider

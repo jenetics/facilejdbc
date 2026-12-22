@@ -19,6 +19,7 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static io.jenetics.facilejdbc.Param.lazyValues;
 import static io.jenetics.facilejdbc.Param.value;
 import static io.jenetics.facilejdbc.Param.values;
@@ -31,7 +32,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
-import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -52,13 +52,13 @@ public class QueryRebindingTest {
 			? template.on(values("ids", initial), values("ids", replacement))
 			: original.on(values("ids", replacement));
 
-		Assert.assertEquals(rebound.sql(), expectedSql);
-		Assert.assertEquals(rebound.paramNames(), IntStream.range(0, replacement.size())
+		assertThat(rebound.sql()).isEqualTo(expectedSql);
+		assertThat(rebound.paramNames()).isEqualTo(IntStream.range(0, replacement.size())
 			.mapToObj(i -> "ids[" + i + "]").toList());
 		assertValues(rebound, replacement);
-		Assert.assertEquals(template.sql(), "VALUES(?)");
+		assertThat(template.sql()).isEqualTo("VALUES(?)");
 		assertValues(original, initial);
-		Assert.assertEquals(original.paramNames().size(), initial.size());
+		assertThat(original.paramNames()).hasSize(initial.size());
 	}
 
 	@DataProvider
@@ -89,11 +89,11 @@ public class QueryRebindingTest {
 			? template.on(oldValues, newValues)
 			: template.on(oldValues).on(newValues);
 
-		Assert.assertEquals(obsolete.get(), 0);
-		Assert.assertEquals(effective.get(), 0);
+		assertThat(obsolete.get()).isEqualTo(0);
+		assertThat(effective.get()).isEqualTo(0);
 		assertValues(query, List.of(3));
-		Assert.assertEquals(obsolete.get(), 0);
-		Assert.assertEquals(effective.get(), 1);
+		assertThat(obsolete.get()).isEqualTo(0);
+		assertThat(effective.get()).isEqualTo(1);
 	}
 
 	@DataProvider
@@ -115,10 +115,10 @@ public class QueryRebindingTest {
 			? template.on(single, multi)
 			: template.on(single).on(multi);
 
-		Assert.assertEquals(scalarLast.sql(), "VALUES(?)");
-		Assert.assertEquals(scalarLast.paramNames(), List.of("ids"));
+		assertThat(scalarLast.sql()).isEqualTo("VALUES(?)");
+		assertThat(scalarLast.paramNames()).isEqualTo(List.of("ids"));
 		assertValues(scalarLast, List.of(7));
-		Assert.assertEquals(multiLast.sql(), "VALUES(?,?)");
+		assertThat(multiLast.sql()).isEqualTo("VALUES(?,?)");
 		assertValues(multiLast, List.of(8, 9));
 	}
 
@@ -130,15 +130,13 @@ public class QueryRebindingTest {
 		final var rebound = original.on(values("ids", 3, 4, 5))
 			.withFetchSize(20).withTimeout(Duration.ofMillis(500));
 
-		Assert.assertEquals(rebound.sql(),
-			"SELECT ?, ?,?,?, ?,?, ?,?,? /* :ids */");
-		Assert.assertEquals(rebound.rawSql(),
-			"SELECT :name, :ids[0],:ids[1],:ids[2], :keys[0],:keys[1], " +
+		assertThat(rebound.sql()).isEqualTo("SELECT ?, ?,?,?, ?,?, ?,?,? /* :ids */");
+		assertThat(rebound.rawSql()).isEqualTo("SELECT :name, :ids[0],:ids[1],:ids[2], :keys[0],:keys[1], " +
 				":ids[0],:ids[1],:ids[2] /* :ids */");
 		assertValues(rebound, List.of("Alice", 3, 4, 5, 10, 11, 3, 4, 5));
 		assertValues(original, List.of("Alice", 1, 2, 10, 11, 1, 2));
-		Assert.assertEquals(rebound.fetchSize().orElseThrow(), Integer.valueOf(20));
-		Assert.assertEquals(rebound.timeout().orElseThrow(), Duration.ofMillis(500));
+		assertThat(rebound.fetchSize().orElseThrow()).isEqualTo(Integer.valueOf(20));
+		assertThat(rebound.timeout().orElseThrow()).isEqualTo(Duration.ofMillis(500));
 	}
 
 	@Test
@@ -151,7 +149,7 @@ public class QueryRebindingTest {
 			.on(lazyValues("ids[1]", obsolete))
 			.on(values("ids", 3, 4, 5));
 
-		Assert.assertEquals(query.sql(), "VALUES(?,?,?)");
+		assertThat(query.sql()).isEqualTo("VALUES(?,?,?)");
 		assertValues(query, List.of(3, 4, 5));
 	}
 
@@ -178,7 +176,7 @@ public class QueryRebindingTest {
 			.on("Alice", Dctor.of(Dctor.field("name", name -> name)))
 			.on(values("ids", 3, 4));
 
-		Assert.assertEquals(query.sql(), "SELECT ?, ?,?");
+		assertThat(query.sql()).isEqualTo("SELECT ?, ?,?");
 		assertValues(query, List.of("Alice", 3, 4));
 	}
 
@@ -194,7 +192,7 @@ public class QueryRebindingTest {
 		try (var conn = DriverManager.getConnection(
 			"jdbc:hsqldb:mem:" + UUID.randomUUID() + ";shutdown=true", "SA", ""))
 		{
-			Assert.assertEquals(query.as(RowParser.int32("id").list(), conn), List.of(3, 4, 5));
+			assertThat(query.as(RowParser.int32("id").list(), conn)).isEqualTo(List.of(3, 4, 5));
 		}
 	}
 
@@ -204,8 +202,8 @@ public class QueryRebindingTest {
 			.on(values("ids", 1, 2));
 		final var rebound = original.on(values("ids", 3));
 
-		Assert.assertEquals(rebound.sql(), "VALUES(:literal, ?, :other)");
-		Assert.assertEquals(rebound.rawSql(), "VALUES(\\:literal, :ids[0], \\:other)");
+		assertThat(rebound.sql()).isEqualTo("VALUES(:literal, ?, :other)");
+		assertThat(rebound.rawSql()).isEqualTo("VALUES(\\:literal, :ids[0], \\:other)");
 		assertValues(rebound, List.of(3));
 		assertValues(original, List.of(1, 2));
 	}
@@ -215,9 +213,9 @@ public class QueryRebindingTest {
 	{
 		final var conn = new MockConnection();
 		query.execute(conn);
-		Assert.assertEquals(conn.stmt.data.size(), expected.size());
-		Assert.assertEquals(IntStream.rangeClosed(1, expected.size())
-			.mapToObj(conn.stmt::get).toList(), expected);
+		assertThat(conn.stmt.data.size()).isEqualTo(expected.size());
+		assertThat(IntStream.rangeClosed(1, expected.size())
+			.mapToObj(conn.stmt::get).toList()).isEqualTo(expected);
 	}
 
 }
