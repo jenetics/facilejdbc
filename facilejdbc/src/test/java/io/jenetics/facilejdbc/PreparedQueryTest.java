@@ -39,6 +39,55 @@ public class PreparedQueryTest {
 		"INSERT INTO sample(id, label) VALUES(:id, :label)"
 	);
 
+	private static final String QUOTED = "O'Brien; \"notes\" -- :name\nnext line";
+	private static final String COMMENTED = "Sam's /* outer /* :id */ inner */; ?";
+
+	@Test
+	public void scalarAndLazyStringsRoundTripVerbatim() throws SQLException {
+		final var direct = INSERT.on(value("id", 1), value("label", QUOTED));
+		final var lazy = INSERT.on(value("id", 2), Param.lazyValue("label", () -> COMMENTED));
+
+		Assert.assertEquals(direct.sql(), "INSERT INTO sample(id, label) VALUES(?, ?)");
+		Assert.assertEquals(lazy.sql(), direct.sql());
+		try (var conn = connection()) {
+			direct.executeUpdate(conn);
+			lazy.executeUpdate(conn);
+			Assert.assertEquals(labels(conn), List.of(QUOTED, COMMENTED));
+		}
+	}
+
+	@Test
+	public void multiValueStringsExpandOnlyPlaceholders() throws SQLException {
+		final var select = Query.of("SELECT label FROM sample WHERE label IN(:labels) ORDER BY id");
+		final var direct = select.on(Param.values("labels", QUOTED, COMMENTED));
+		final var lazy = select.on(Param.lazyValues("labels", () -> COMMENTED, () -> QUOTED));
+
+		Assert.assertEquals(direct.sql(), "SELECT label FROM sample WHERE label IN(?,?) ORDER BY id");
+		Assert.assertEquals(lazy.sql(), direct.sql());
+		try (var conn = connection()) {
+			INSERT.on(value("id", 1), value("label", QUOTED)).executeUpdate(conn);
+			INSERT.on(value("id", 2), value("label", "unrelated")).executeUpdate(conn);
+			INSERT.on(value("id", 3), value("label", COMMENTED)).executeUpdate(conn);
+
+			final var parser = RowParser.string("label").list();
+			Assert.assertEquals(direct.as(parser, conn), List.of(QUOTED, COMMENTED));
+			Assert.assertEquals(lazy.as(parser, conn), List.of(QUOTED, COMMENTED));
+		}
+	}
+
+	@Test
+	public void batchBindsEachStringVerbatim() throws SQLException {
+		final var batch = Batch.of(
+			List.of(value("id", 1), value("label", QUOTED)),
+			List.of(value("id", 2), Param.lazyValue("label", () -> COMMENTED)),
+			List.of(value("id", 3), value("label", "last row"))
+		);
+		try (var conn = connection()) {
+			Assert.assertEquals(INSERT.executeUpdate(batch, conn), new int[]{1, 1, 1});
+			Assert.assertEquals(labels(conn), List.of(QUOTED, COMMENTED, "last row"));
+		}
+	}
+
 	@Test(dataProvider = "executionModes")
 	public void missingParameterDoesNotReusePreviousRow(
 		final boolean batch,
