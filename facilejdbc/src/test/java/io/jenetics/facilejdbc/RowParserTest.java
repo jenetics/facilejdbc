@@ -303,6 +303,81 @@ public class RowParserTest {
 		}
 	}
 
+	public record Optionals<T>(
+		Optional<Integer> number,
+		Optional<String> text,
+		Optional<Boolean> flag,
+		Optional<LocalDateTime> stamp,
+		Optional<?> wild,
+		Optional<T> generic
+	) {}
+
+	@Test
+	public void recordsSupportOptionalComponents() throws SQLException {
+		final var stamp = LocalDateTime.of(2026, 12, 23, 1, 2, 3);
+		final var filled = new Optionals<>(
+			Optional.of(0), Optional.of(""), Optional.of(false),
+			Optional.of(stamp), Optional.of("a"), Optional.of("b")
+		);
+		final var empty = new Optionals<String>(
+			Optional.empty(), Optional.empty(), Optional.empty(),
+			Optional.empty(), Optional.empty(), Optional.empty()
+		);
+		final var insert = Query.of("""
+			INSERT INTO optionals
+			VALUES(:number, :text, :flag, :stamp, :wild, :generic)
+			""");
+		final var select = Query.of("SELECT * FROM optionals");
+		final var parser = RowParser.record(Optionals.class).single();
+		try (var conn = connection()) {
+			Query.of("""
+				CREATE TABLE optionals(
+					number INT, text VARCHAR(10), flag BOOLEAN,
+					stamp TIMESTAMP, wild VARCHAR(10), generic VARCHAR(10)
+				)
+				""").execute(conn);
+			// Records can be written and read without explicit fields.
+			for (var expected : List.of(filled, empty)) {
+				Query.of("DELETE FROM optionals").execute(conn);
+				insert.on(expected).execute(conn);
+				assertThat(select.as(parser, conn)).isEqualTo(expected);
+			}
+		}
+	}
+
+	public record OptionalName(int id, Optional<String> name) {}
+
+	@Test
+	public void optionalComponentsSupportColumnNamesAndCustomFields()
+		throws SQLException
+	{
+		final var query = Query.of("""
+			SELECT 1 AS id, 'a' AS name, CAST(NULL AS VARCHAR(9)) AS alias
+			FROM (VALUES(0))
+			""");
+		final var renamed = Records.<OptionalName>parserWithColumnNames(
+			OptionalName.class, Map.of("name", "alias")
+		);
+		final var custom = Records.<OptionalName>parserWithFields(
+			OptionalName.class,
+			Map.of(
+				"name",
+				RowParser.string("name").map(n -> Optional.of(n + "!"))
+			)
+		);
+		final var missing = Records.<OptionalName>parserWithColumnNames(
+			OptionalName.class, Map.of("name", "missing")
+		);
+		try (var conn = connection()) {
+			assertThat(query.as(renamed.single(), conn))
+				.isEqualTo(new OptionalName(1, Optional.empty()));
+			assertThat(query.as(custom.single(), conn))
+				.isEqualTo(new OptionalName(1, Optional.of("a!")));
+			assertThatExceptionOfType(SQLException.class)
+				.isThrownBy(() -> query.as(missing.single(), conn));
+		}
+	}
+
 	@Test
 	public void optionalUsesTheComposedValueAndPropagatesErrors()
 		throws SQLException

@@ -1127,6 +1127,8 @@ public interface RowParser<T> {
 
 	/**
 	 * Return the default parser shared by queries for the given record class.
+	 * SQL {@code NULL} is read as empty {@link Optional}, if the record component
+	 * is an {@code Optional}.
 	 * {@snippet lang="java":
 	 * final Book book = Query.of("SELECT * FROM book WHERE id = :id")
 	 *     .on(value("id", 23))

@@ -171,7 +171,8 @@ The numeric and boolean parsers `int8`, `int16`, `int32`, `int64`, `float32`,
 `float64` and `bool` throw an `SQLException` naming the column if they read SQL
 `NULL`. Apply `optional()` directly to such a parser, before calling `map`, if the
 column is nullable. The same applies to records: a primitive component rejects SQL
-`NULL`, so use the wrapper class, like `Integer`, for nullable columns.
+`NULL`, so use the wrapper class, like `Integer`, or an `Optional<Integer>` component for
+nullable columns.
 
 For custom and composed parsers, `optional()` wraps the parser's return
 value, with `null` becoming `Optional.empty()`. A custom parser that uses a
@@ -316,20 +317,17 @@ final boolean inserted = INSERT
     .execute(conn);
 ```
 
-`Optional` values are unwrapped automatically, whether they are set via `Param` or a `Dctor`. An empty `Optional` is stored as SQL `NULL`. The default record parser doesn't perform the reverse conversion, so reading such a component requires an explicit parser.
+`Optional` values are unwrapped automatically, whether they are set via `Param` or a `Dctor`. An empty `Optional` is stored as SQL `NULL`. The default record parser performs the reverse conversion.
 
 ```java
 public record Member(String name, Optional<String> email) {}
 
 static final Dctor<Member> MEMBER_DCTOR = Dctor.of(Member.class);
 
-static final RowParser<Member> MEMBER_PARSER = Records.parserWithFields(
-    Member.class,
-    Map.of("email", RowParser.optional("email", String.class))
-);
+static final RowParser<Member> MEMBER_PARSER = RowParser.record(Member.class);
 ```
 
-The primitive variants, like `OptionalInt`, are not unwrapped.
+The primitive variants, like `OptionalInt`, are not supported.
 
 If you are interested in the _automatically_ generated primary key of the insertion, you have to use the `executeInsert` method. This method returns an `Optional` in the case no primary key could be generated.
 
@@ -820,6 +818,7 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 * Add [native JDBC batch execution](#batch-insertion) with optional chunking to `Query` and `PreparedQuery`.
 * Add [typed date/time, UUID and optional getters and warning access](#reading-typed-columns-and-warnings) to `Row` and corresponding factories to `RowParser`.
 * Add [`RowParser.optional()`](#optional-column-values) for nullable column values.
+* The default record parser supports [`Optional` components](#inserting-objects).
 * [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
 * [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.
 * [#61](https://github.com/jenetics/facilejdbc/issues/61) ([#60](https://github.com/jenetics/facilejdbc/issues/60), duplicate): Update the build system to Gradle 9.9.4 and refresh library dependencies.

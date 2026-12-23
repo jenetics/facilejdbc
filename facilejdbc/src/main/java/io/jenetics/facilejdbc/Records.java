@@ -27,10 +27,14 @@ import static io.jenetics.facilejdbc.Reflections.create;
 import static io.jenetics.facilejdbc.Reflections.ctor;
 import static io.jenetics.facilejdbc.Reflections.value;
 
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -336,8 +340,9 @@ public final class Records {
 	 * Creates a {@link RowParser} for the given record {@code type}. This
 	 * method gives you the greatest flexibility in creating row-parser
 	 * instances. The parser throws an {@link java.sql.SQLException} if the value
-	 * of a primitive record component is SQL {@code NULL}. Use the wrapper class
-	 * for nullable columns.
+	 * of a primitive record component is SQL {@code NULL}. Use the wrapper class,
+	 * or an {@link Optional} component, for nullable columns. SQL {@code NULL} is
+	 * read as empty {@code Optional}.
 	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
@@ -380,9 +385,8 @@ public final class Records {
 			.map(toColumnName)
 			.toArray(String[]::new);
 
-		// JDBC drivers aren't required to support primitive classes.
 		final Class<?>[] columnTypes = Stream.of(components)
-			.map(component -> methodType(component.getType()).wrap().returnType())
+			.map(Records::columnType)
 			.toArray(Class<?>[]::new);
 
 		final var ctor = ctor(type);
@@ -393,6 +397,8 @@ public final class Records {
 				final var field = fields.apply(components[i]);
 				if (field != null) {
 					values[i] = field.parse(row, conn);
+				} else if (components[i].getType() == Optional.class) {
+					values[i] = optional(row, columnNames[i], columnTypes[i]);
 				} else {
 					values[i] = row.getObject(columnNames[i], columnTypes[i]);
 				}
@@ -407,6 +413,38 @@ public final class Records {
 
 			return create(ctor, values);
 		};
+	}
+
+	private static Class<?> columnType(final RecordComponent component) {
+		if (component.getType() == Optional.class) {
+			return component.getGenericType() instanceof ParameterizedType type
+				? erasure(type.getActualTypeArguments()[0])
+				: Object.class;
+		}
+
+		// JDBC drivers aren't required to support primitive classes.
+		return methodType(component.getType()).wrap().returnType();
+	}
+
+	// Types without a concrete class are read as the default type of the column.
+	private static Class<?> erasure(final Type type) {
+		return switch (type) {
+			case Class<?> cls -> cls;
+			case ParameterizedType parameterized -> erasure(parameterized.getRawType());
+			default -> Object.class;
+		};
+	}
+
+	private static Optional<?> optional(
+		final Row row,
+		final String columnName,
+		final Class<?> type
+	)
+		throws SQLException
+	{
+		return type == Object.class
+			? Optional.ofNullable(row.getObject(columnName))
+			: row.getOptional(columnName, type);
 	}
 
 	/**
