@@ -32,12 +32,13 @@ import java.util.function.Function;
  * essentially an {@link Iterable} of records or row-creation functions. The
  * available factory functions make it easy to create a batch from a given
  * list of records or parameters.
- *
- * <pre>{@code
- * final List<Person> persons = ...;
- * final Dctor<Person> dctor = ...;
+ * {@snippet lang="java":
+ * final List<Person> persons = null; // @replace substring='null' replacement="..."
+ * final Dctor<Person> dctor = null; // @replace substring='null' replacement="..."
  * final Batch batch = Batch.of(persons, dctor);
- * }</pre>
+ * }
+ * Use {@link PreparedQuery#executeBatch(Batch)} for native JDBC batching,
+ * or {@link PreparedQuery#executeUpdate(Batch)} to execute one row at a time.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 1.0
@@ -73,7 +74,7 @@ public interface Batch extends Iterable<Function<Connection, ParamValues>> {
 			@Override
 			public Function<Connection, ParamValues> next() {
 				final List<? extends SingleParam> row = it.next();
-				return conn -> new Params(row);
+				return _ -> new Params(row);
 			}
 		};
 	}

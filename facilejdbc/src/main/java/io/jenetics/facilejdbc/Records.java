@@ -19,6 +19,7 @@
  */
 package io.jenetics.facilejdbc;
 
+import static java.lang.invoke.MethodType.methodType;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.toMap;
 import static io.jenetics.facilejdbc.Dctor.field;
@@ -26,11 +27,17 @@ import static io.jenetics.facilejdbc.Reflections.create;
 import static io.jenetics.facilejdbc.Reflections.ctor;
 import static io.jenetics.facilejdbc.Reflections.value;
 
-import java.lang.reflect.Constructor;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -41,7 +48,7 @@ import java.util.stream.Stream;
  * <em>snake_case</em>) correspond to column names of the table.
  * <p>
  * Creating a {@link Dctor} from a given record type:
- * <pre>{@code
+ * {@snippet lang="java":
  * // The book record.
  * record Book(
  *     String title,
@@ -54,7 +61,7 @@ import java.util.stream.Stream;
  * // Matching column names, with book columns:
  * // [title, author, isbn, pages, published_at]
  * final Dctor<Book> dctor = Records.dctor(Book.class);
- * }</pre>
+ * }
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  * @version 2.0
@@ -64,6 +71,20 @@ public final class Records {
 	private Records() {
 	}
 
+	private static final ClassValue<Dctor<?>> DEFAULT_DCTORS = new ClassValue<>() {
+		@Override
+		protected Dctor<?> computeValue(final Class<?> type) {
+			return dctor(type.asSubclass(Record.class), Records::toSnakeCase, List.of());
+		}
+	};
+
+	private static final ClassValue<RowParser<?>> DEFAULT_PARSERS = new ClassValue<>() {
+		@Override
+		protected RowParser<?> computeValue(final Class<?> type) {
+			return parser(type.asSubclass(Record.class), Records::toSnakeCase, _ -> null);
+		}
+	};
+
 	/* *************************************************************************
 	 * Factory methods for creating deconstructors.
 	 * ************************************************************************/
@@ -71,8 +92,7 @@ public final class Records {
 	/**
 	 * Create a new deconstructor for the given record type. This method gives
 	 * you the greatest flexibility
-	 *
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling additional columns and different column names, with book columns:
 	 * // [title, primary_author, isbn13, pages, published_at, title_hash]
 	 * final Dctor<Book> dctor = Records.dctor(
@@ -91,14 +111,14 @@ public final class Records {
 	 *         field("title_hash", book -> book.title().hashCode())
 	 *     )
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #dctor(Class, Function, Dctor.Field[])
 	 *
 	 * @param type the record type to deconstruct
 	 * @param toColumnName function for mapping the record component to the
 	 *        column names of the DB
-	 * @param fields The fields which overrides/extends the
+	 * @param fields The fields that override/extend the
 	 *        automatically extracted fields from the record. It also allows
 	 *        defining additional column values, derived from the given record
 	 *        values.
@@ -108,7 +128,7 @@ public final class Records {
 	 * @throws IllegalArgumentException if there are duplicate fields defined
 	 */
 	public static <T extends Record> Dctor<T> dctor(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Function<? super RecordComponent, String> toColumnName,
 		final List<? extends Dctor.Field<? super T>> fields
 	) {
@@ -120,7 +140,7 @@ public final class Records {
 			.collect(toMap(
 				Dctor.Field::name,
 				f -> f,
-				(a, b) -> {
+				(a, _) -> {
 					throw new IllegalArgumentException(
 						"Duplicate field detected: %s".formatted(a.name())
 					);
@@ -153,8 +173,7 @@ public final class Records {
 	/**
 	 * Create a new deconstructor for the given record type. This method gives
 	 * you the greatest flexibility
-	 *
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling additional columns and different column names, with book columns:
 	 * // [title, primary_author, isbn13, pages, published_at, title_hash]
 	 * final Dctor<Book> dctor = Records.dctor(
@@ -171,14 +190,14 @@ public final class Records {
 	 *     // Define an additional column and it's value.
 	 *     field("title_hash", book -> book.title().hashCode())
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #dctor(Class, Function, List)
 	 *
 	 * @param type the record type to deconstruct
 	 * @param toColumnName function for mapping the record component to the
 	 *        column names of the DB
-	 * @param fields The fields which overrides/extends the
+	 * @param fields The fields that override/extend the
 	 *        automatically extracted fields from the record. It also allows
 	 *        defining additional column values, derived from the given record
 	 *        values.
@@ -189,7 +208,7 @@ public final class Records {
 	 */
 	@SafeVarargs
 	public static <T extends Record> Dctor<T> dctor(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Function<? super RecordComponent, String> toColumnName,
 		final Dctor.Field<? super T>... fields
 	) {
@@ -197,9 +216,9 @@ public final class Records {
 	}
 
 	/**
-	 * Create a new deconstructor for the given record type.
-	 *
-	 * <pre>{@code
+	 * Return a deconstructor for the given record type. Calls without field
+	 * overrides share the default deconstructor for that record class.
+	 * {@snippet lang="java":
 	 * // Matching column names, with book columns:
 	 * // [title, author, isbn, pages, published_at]
 	 * final Dctor<Book> dctor = Records.dctor(Book.class);
@@ -218,32 +237,38 @@ public final class Records {
 	 *     field("pages", book -> book.pages()*3),
 	 *     field("title_hash", book -> book.title().hashCode())
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #dctor(Class, Function, List)
 	 * @see #dctor(Class, Function, Dctor.Field[])
 	 * @see Dctor#of(Class, Dctor.Field[])
 	 *
 	 * @param type the record type to deconstruct
-	 * @param fields The fields which overrides/extends the
+	 * @param fields The fields that override/extend the
 	 *        automatically extracted fields from the record. It also allows
 	 *        defining additional column values, derived from the given record
 	 *        values.
 	 * @param <T> the record type
-	 * @return a new deconstructor for the given record type
+	 * @return the deconstructor for the given record type
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 * @throws IllegalArgumentException if there are duplicate fields defined
 	 */
 	@SafeVarargs
 	public static <T extends Record> Dctor<T> dctor(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Dctor.Field<? super T>... fields
 	) {
+		if (fields.length == 0) {
+			// The cache builds each deconstructor from its exact record class.
+			@SuppressWarnings("unchecked")
+			final var dctor = (Dctor<T>)DEFAULT_DCTORS.get(type);
+			return dctor;
+		}
 		return dctor(type, Records::toSnakeCase, List.of(fields));
 	}
 
 	/**
-	 * Converts to given a record component to a column name in
+	 * Converts to give a record component to a column name in
 	 * <a href="https://en.wikipedia.org/wiki/Snake_case">snake_case</a>.
 	 *
 	 * @see #toSnakeCase(String)
@@ -317,8 +342,12 @@ public final class Records {
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type}. This
 	 * method gives you the greatest flexibility in creating row-parser
-	 * instances.
-	 * <pre>{@code
+	 * instances. The parser throws an {@link java.sql.SQLException} if the value
+	 * of a primitive record component is SQL {@code NULL}. Use the wrapper class,
+	 * or an {@link Optional} component, for nullable columns. SQL {@code NULL} is
+	 * read as empty {@code Optional}. The primitive variants, like
+	 * {@link OptionalInt}, are supported as well.
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parser(
@@ -335,7 +364,7 @@ public final class Records {
 	 *         default -> null;
 	 *     }
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @param type the record type
 	 * @param toColumnName function for mapping the record component to the
@@ -346,7 +375,7 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parser(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Function<? super RecordComponent, String> toColumnName,
 		final Function<? super RecordComponent, ? extends RowParser<?>> fields
 	) {
@@ -360,7 +389,11 @@ public final class Records {
 			.map(toColumnName)
 			.toArray(String[]::new);
 
-		final Constructor<T> ctor = ctor(type);
+		final Class<?>[] columnTypes = Stream.of(components)
+			.map(Records::columnType)
+			.toArray(Class<?>[]::new);
+
+		final var ctor = ctor(type);
 
 		return (row, conn) -> {
 			final Object[] values = new Object[components.length];
@@ -368,10 +401,21 @@ public final class Records {
 				final var field = fields.apply(components[i]);
 				if (field != null) {
 					values[i] = field.parse(row, conn);
-				} else {
-					values[i] = row.getObject(
-						columnNames[i],
+				} else if (components[i].getType() == Optional.class) {
+					values[i] = optional(row, columnNames[i], columnTypes[i]);
+				} else if (isPrimitiveOptional(components[i].getType())) {
+					values[i] = primitiveOptional(
+						row.getObject(columnNames[i], columnTypes[i]),
 						components[i].getType()
+					);
+				} else {
+					values[i] = row.getObject(columnNames[i], columnTypes[i]);
+				}
+				if (values[i] == null && components[i].getType().isPrimitive()) {
+					throw Errors.nullComponent(
+						type,
+						components[i].getName(),
+						columnNames[i]
 					);
 				}
 			}
@@ -380,11 +424,75 @@ public final class Records {
 		};
 	}
 
+	private static Class<?> columnType(final RecordComponent component) {
+		if (component.getType() == Optional.class) {
+			return component.getGenericType() instanceof ParameterizedType type
+				? erasure(type.getActualTypeArguments()[0])
+				: Object.class;
+		}
+
+		if (component.getType() == OptionalInt.class) {
+			return Integer.class;
+		}
+		if (component.getType() == OptionalLong.class) {
+			return Long.class;
+		}
+		if (component.getType() == OptionalDouble.class) {
+			return Double.class;
+		}
+
+		// JDBC drivers aren't required to support primitive classes.
+		return methodType(component.getType()).wrap().returnType();
+	}
+
+	private static boolean isPrimitiveOptional(final Class<?> type) {
+		return type == OptionalInt.class ||
+			type == OptionalLong.class ||
+			type == OptionalDouble.class;
+	}
+
+	private static Object primitiveOptional(
+		final Object value,
+		final Class<?> type
+	) {
+		return switch (value) {
+			case Integer i -> OptionalInt.of(i);
+			case Long l -> OptionalLong.of(l);
+			case Double d -> OptionalDouble.of(d);
+			case null, default -> type == OptionalInt.class
+				? OptionalInt.empty()
+				: type == OptionalLong.class
+					? OptionalLong.empty()
+					: OptionalDouble.empty();
+		};
+	}
+
+	// Types without a concrete class are read as the default type of the column.
+	private static Class<?> erasure(final Type type) {
+		return switch (type) {
+			case Class<?> cls -> cls;
+			case ParameterizedType parameterized -> erasure(parameterized.getRawType());
+			default -> Object.class;
+		};
+	}
+
+	private static Optional<?> optional(
+		final Row row,
+		final String columnName,
+		final Class<?> type
+	)
+		throws SQLException
+	{
+		return type == Object.class
+			? Optional.ofNullable(row.getObject(columnName))
+			: row.getOptional(columnName, type);
+	}
+
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type}. This
 	 * method gives you the greatest flexibility in creating row-parser
 	 * instances.
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parser(
@@ -392,7 +500,7 @@ public final class Records {
 	 *     Map.of("author", "primary_author"),
 	 *     Map.of("isbn", RowParser.string("isbn").map(Isbn::new))
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #parser(Class, Function, Function)
 	 *
@@ -405,7 +513,7 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parser(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Map<? super String, String> toColumnName,
 		final Map<? super String, ? extends RowParser<?>> fields
 	) {
@@ -422,7 +530,7 @@ public final class Records {
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type} and an
 	 * additional record-component to column name mapping.
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parserWithColumnNames(
@@ -433,7 +541,7 @@ public final class Records {
 	 *         default -> Records.toSnakeCase(component);
 	 *     }
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #parserWithColumnNames(Class, Map)
 	 *
@@ -445,23 +553,23 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parserWithColumnNames(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Function<? super RecordComponent, String> toColumnName
 	) {
-		return parser(type, toColumnName, component -> null);
+		return parser(type, toColumnName, _ -> null);
 	}
 
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type} and an
 	 * additional record-component name to column name mapping.
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parserWithColumnNames(
 	 *     Book.class,
 	 *     Map.of("author", "primary_author")
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #parserWithColumnNames(Class, Function)
 	 *
@@ -473,7 +581,7 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parserWithColumnNames(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Map<? super String, String> toColumnName
 	) {
 		return parser(type, toColumnName, Map.of());
@@ -482,7 +590,7 @@ public final class Records {
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type} and an
 	 * additional record-component to column mapping.
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parserWithFields(
@@ -494,7 +602,7 @@ public final class Records {
 	 *         default -> null;
 	 *     }
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #parserWithFields(Class, Map)
 	 *
@@ -505,7 +613,7 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parserWithFields(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Function<? super RecordComponent, ? extends RowParser<?>> fields
 	) {
 		return parser(type, Records::toSnakeCase, fields);
@@ -514,14 +622,14 @@ public final class Records {
 	/**
 	 * Creates a {@link RowParser} for the given record {@code type} and an
 	 * additional record-component name to column mapping.
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parserWithFields(
 	 *     Book.class,
 	 *     Map.of("isbn", RowParser.string("isbn").map(Isbn::new))
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see #parserWithFields(Class, Function)
 	 *
@@ -532,29 +640,32 @@ public final class Records {
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
 	public static <T extends Record> RowParser<T> parserWithFields(
-		final Class<T> type,
+		final Class<? extends T> type,
 		final Map<? super String, ? extends RowParser<?>> fields
 	) {
 		return parser(type, Records::toSnakeCase, cmp -> fields.get(cmp.getName()));
 	}
 
 	/**
-	 * Creates a {@link RowParser} for the given record {@code type}.
-	 * <pre>{@code
-	 * // Handling different column names and column types:
+	 * Return the default {@link RowParser} shared by queries for this record
+	 * class. Column labels are derived from component names using snake case.
+	 * {@snippet lang="java":
 	 * // [title, author, isbn, pages, published_at]
 	 * final RowParser<Book> parser = Records.parser(Book.class);
-	 * }</pre>
+	 * }
 	 *
-	 * @see RowParser#of(Class)
+	 * @see RowParser#record(Class)
 	 *
 	 * @param type the record type
 	 * @param <T> the record type
-	 * @return a new row-parser for the given record {@code type}
+	 * @return the default parser for the given record class
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 */
-	public static <T extends Record> RowParser<T> parser(final Class<T> type) {
-		return parser(type, Records::toSnakeCase, component -> null);
+	public static <T extends Record> RowParser<T> parser(final Class<? extends T> type) {
+		// The cache builds each parser from its exact record class.
+		@SuppressWarnings("unchecked")
+		final var parser = (RowParser<T>)DEFAULT_PARSERS.get(type);
+		return parser;
 	}
 
 }

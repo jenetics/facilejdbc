@@ -37,20 +37,23 @@ import io.jenetics.facilejdbc.function.SqlFunction2;
 /**
  * This interface is responsible for <em>deconstructing</em> a given record, of
  * type {@code T}, to a DB-<em>row</em> ({@link ParamValues}).
- *
- * <pre>{@code
+ * {@snippet lang="java":
  * final Dctor<Book> dctor = Dctor.of(
  *     Dctor.field("title", Book::title),
  *     Dctor.field("isbn", Book::isbn),
  *     Dctor.field("published_at", Book::publishedAt),
  *     Dctor.field("pages", Book::pages)
  * );
- * }</pre>
+ * }
  *
  * If the {@code Book} class is a record, you can just write
- * <pre>{@code
+ * {@snippet lang="java":
  * final Dctor<Book> dctor = Dctor.of(Book.class);
- * }</pre>
+ * }
+ *
+ * {@link java.util.Optional} field values are unwrapped automatically. An empty
+ * {@code Optional} is written as SQL {@code NULL}. The default record parser,
+ * {@link RowParser#record(Class)}, performs the reverse conversion.
  *
  * @apiNote
  * A {@code Dctor} (deconstructor) is responsible for splitting a given record
@@ -159,14 +162,14 @@ public interface Dctor<T> {
 			.collect(toMap(
 				Field::name,
 				f -> f,
-				(a, b) -> {
+				(a, _) -> {
 					throw new IllegalArgumentException(
 						"Duplicate field detected: %s".formatted(a.name())
 					);
 				}
 			));
 
-		return (record, conn) -> (params, stmt) -> {
+		return (record, conn) -> (TrackedValues)(params, stmt, bound) -> {
 			if (!fieldMap.isEmpty()) {
 				int index = 0;
 				for (String name : params) {
@@ -174,6 +177,7 @@ public interface Dctor<T> {
 					final Field<? super T> field = fieldMap.get(name);
 					if (field != null) {
 						field.value(record, conn).set(index, stmt);
+						bound.set(index - 1);
 					}
 				}
 			}
@@ -198,9 +202,9 @@ public interface Dctor<T> {
 	}
 
 	/**
-	 * Create a new deconstructor for the given record type.
-	 *
-	 * <pre>{@code
+	 * Return a deconstructor for the given record type. Calls without field
+	 * overrides share the default deconstructor for that record class.
+	 * {@snippet lang="java":
 	 * // Matching column names, with book columns:
 	 * // [title, author, isbn, pages, published_at]
 	 * final Dctor<Book> dctor = Dctor.of(Book.class);
@@ -219,7 +223,7 @@ public interface Dctor<T> {
 	 *     field("pages", book -> book.pages()*3),
 	 *     field("title_hash", book -> book.title().hashCode())
 	 * );
-	 * }</pre>
+	 * }
 	 *
 	 * @see Records#dctor(Class, Field[])
 	 *
@@ -229,7 +233,7 @@ public interface Dctor<T> {
 	 *        defining additional column values, derived from the given record
 	 *        values.
 	 * @param <T> the record type
-	 * @return a new deconstructor for the given record type
+	 * @return the deconstructor for the given record type
 	 * @throws NullPointerException if one of the arguments is {@code null}
 	 * @throws IllegalArgumentException if there are duplicate fields defined
 	 */
@@ -317,7 +321,7 @@ public interface Dctor<T> {
 		final SqlFunction<? super T, ? extends U> value,
 		final Function<? super U, ? extends V> mapper
 	) {
-		return field(name, (record, conn) -> value.apply(record), mapper);
+		return field(name, (record, _) -> value.apply(record), mapper);
 	}
 
 	/**
@@ -351,7 +355,7 @@ public interface Dctor<T> {
 	 * @throws NullPointerException if the {@code name} is {@code null}
 	 */
 	static <T> Field<T> fieldValue(final String name, final Object value) {
-		return field(name, (record, conn) -> value);
+		return field(name, (_, _) -> value);
 	}
 
 }

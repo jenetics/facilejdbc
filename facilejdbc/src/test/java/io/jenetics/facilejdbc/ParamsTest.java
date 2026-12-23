@@ -19,16 +19,33 @@
  */
 package io.jenetics.facilejdbc;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.sql.SQLException;
 import java.util.List;
 
-import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  */
 public class ParamsTest {
+
+	@Test
+	public void lastBindingWinsAtEveryMatchingPosition() throws SQLException {
+		final var params = new Params(List.of(
+			Param.lazyValue("name", () -> {
+				throw new AssertionError("Superseded parameter evaluated");
+			}),
+			Param.value("id", 7),
+			Param.value("name", "last")
+		));
+		final var stmt = new MockPreparedStatement();
+		params.set(List.of("name", "id", "name"), stmt);
+		assertThat(stmt.get(1)).isEqualTo("last");
+		assertThat(stmt.get(2)).isEqualTo(7);
+		assertThat(stmt.get(3)).isEqualTo("last");
+	}
 
 	@Test
 	public void set() throws SQLException {
@@ -43,9 +60,9 @@ public class ParamsTest {
 		));
 
 		params.set(List.of("name_2", "name_5", "name_1"), stmt);
-		Assert.assertEquals(stmt.get(1), "value_2");
-		Assert.assertEquals(stmt.get(2), "value_5");
-		Assert.assertEquals(stmt.get(3), "value_1");
+		assertThat(stmt.get(1)).isEqualTo("value_2");
+		assertThat(stmt.get(2)).isEqualTo("value_5");
+		assertThat(stmt.get(3)).isEqualTo("value_1");
 	}
 
 }

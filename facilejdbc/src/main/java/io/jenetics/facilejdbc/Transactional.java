@@ -19,184 +19,67 @@
  */
 package io.jenetics.facilejdbc;
 
-import static java.util.Objects.requireNonNull;
-
 import java.sql.Connection;
 import java.sql.SQLException;
 
-import io.jenetics.facilejdbc.function.SqlFunction;
-import io.jenetics.facilejdbc.function.SqlSupplier;
-
 /**
- * This interface represents the <em>transactional</em> capability, typically
- * exposed by a database. In this sense, it can be seen as a minimal database
- * interface, just by exposing a {@link Connection} factory method,
- * {@link #connection()}.
- *
- * <pre>{@code
- * final Transactional db = () -> DriverManager.getConnection(
- *     "jdbc:hsqldb:mem:testdb",
- *     "SA",
- *     ""
- * );
- * }</pre>
- *
- * The code example shows how easy it is to create an in-memory HSQLDB
- * {@code Transactional} instance. If you already have a
- * {@link javax.sql.DataSource} instance, the creation of a <em>transactional</em>
- * object is even easier.
- *
- * <pre>{@code
- * final DataSource ds = ...;
- * final Transactional db = ds::getConnection;
- * }</pre>
- *
- * If you want to implement a different transaction strategy, you have also to
- * implement the {@link #txm(Connection, SqlSupplier)} method of {@code this}
- * interface.
- *
- * <pre>{@code
- * final var db = new Transactional() {
- *     public Connection connection() throws SQLException {
- *         return DriverManager.getConnection(
- *             "jdbc:hsqldb:mem:testdb",
- *             "SA",
- *             ""
- *         );
- *     }
- *     public <T> T txm(final Connection conn, final SqlSupplier<? extends T> block)
- *         throws SQLException
- *     {
- *         // Implement your transaction handling.
- *         return ...;
- *     }
- * };
- * }</pre>
- *
- *
- * The usage of the <em>db</em> is then also very straight forward.
- *
- * <pre>{@code
- * final long id = db.transaction().apply(conn ->
- *     INSERT_QUERY
- *         .on(author, DCTOR)
- *         .executeInsert(conn)
- *         .orElseThrow()
- * );
- * }</pre>
- *
- * Using a transaction for batch update.
- *
- * <pre>{@code
- * db.transaction().accept(conn ->
- *     final Batch batch = Batch.of(
- *         authors,
- *         Dctor.of(
- *             field("name", Author::name),
- *             field("age", Author::age)
- *         )
- *     );
- *
- *     INSERT_BOOK_AUTHOR.executeUpdate(batch, conn);
- * );
- * }</pre>
- *
- * @apiNote
- * The transactional default behavior
- *
- * @see Transaction
+ * A connection factory for transaction scopes. Use {@link #open()} in a
+ * try-with-resources block and explicitly commit after successful work.
+ * {@snippet lang="java":
+ * final Transactional db = dataSource::getConnection;
+ * try (var tx = db.open()) {
+ *     insertOrder(tx.connection());
+ *     tx.commit();
+ * }
+ * }
+ * Each open call owns a fresh connection and starts an independent transaction.
+ * Nest joined scopes or savepoint scopes through the active {@link TxScope};
+ * there is no ambient or thread-local transaction lookup. The connection factory
+ * must not return an in-use connection or one containing outstanding caller work.
+ * Connections may initially have autocommit enabled or disabled.
  *
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
- * @version 1.1
  * @since 1.1
+ * @version 3.0
  */
 @FunctionalInterface
 public interface Transactional {
 
 	/**
-	 * Return the DB connection. If you obtain a new connection, you are
+	 * Return the DB connection. If you get a new connection, you are
 	 * responsible for closing it after usage. This is done ideally in a
 	 * resource-try block.
-	 *
-	 * <pre>{@code
-	 * final Transactional db = ...;
+	 * {@snippet lang="java":
+	 * final Transactional db = null; // @replace substring='null' replacement="..."
 	 * try (var conn = db.connection()) {
 	 *     // Using the connection.
-	 *     ...;
+	 *     // ...
 	 * }
-	 * }</pre>
+	 * }
 	 *
-	 * You are usually using the {@link #transaction()} method for getting an
-	 * instance of the {@link Transaction} interface, which is then using this
-	 * method for obtaining the needed connections.
+	 * The {@link #open()} method uses this factory and transfers ownership of
+	 * the acquired connection to the returned scope.
 	 *
-	 * @see #transaction()
+	 * @see #open()
 	 *
 	 * @return the DB connection
-	 * @throws SQLException if obtaining a DB connection fails
+	 * @throws SQLException if getting a DB connection fails
 	 */
 	Connection connection() throws SQLException;
 
 	/**
-	 * Return a <em>Transaction</em> object, which obtains the connection,
-	 * needed for executing a query, from the {@link #connection()} factory
-	 * method. The transactional behavior is defined by the
-	 * {@link #txm(Connection, SqlSupplier)} method of {@code this} interface.
+	 * Open a root transaction scope owning a newly acquired connection.
+	 * Autocommit is disabled while work is active. Close rolls back unless
+	 * {@link TxScope#commit()} succeeds, and always attempts to close the
+	 * connection. Initialization failures also close the acquired connection,
+	 * suppressing any cleanup failure on the original exception.
 	 *
-	 * <pre>{@code
-	 * final Transaction db = ...;
-	 * final long id = db.transaction().apply(conn ->
-	 *     INSERT_QUERY
-	 *         .on(author, DCTOR)
-	 *         .executeInsert(conn)
-	 *         .orElseThrow()
-	 * );
-	 * }</pre>
-	 *
-	 * @implNote
-	 * It is possible to store the {@code Transaction} instance, returned by
-	 * this method, in a variable and use it for more than one call.
-	 *
-	 * @see #txm(Connection, SqlSupplier)
-	 *
-	 * @return a new <em>Transaction</em> object
+	 * @return a new root scope, to be closed by the caller
+	 * @throws SQLException if acquisition or initialization fails
+	 * @since 3.0
 	 */
-	default Transaction transaction() {
-		return new Transaction() {
-			@Override
-			public <T> T apply(final SqlFunction<? super Connection, ? extends T> block)
-				throws SQLException
-			{
-				requireNonNull(block);
-
-				try (var conn = connection()) {
-					return Transactional.this.txm(conn, () -> block.apply(conn));
-				}
-			}
-		};
-	}
-
-	/**
-	 * This method defines the transactional behavior of the {@link Transaction}
-	 * interface, returned by the {@link #transaction()} method. The default
-	 * implementation is given by the {@link Transaction#txm(Connection, SqlSupplier)}
-	 * method. If a different behavior is needed, override this method.
-	 *
-	 * @see Transaction#txm(Connection, SqlSupplier)
-	 *
-	 * @param conn the connection used in this transaction. The connection is
-	 *        not closed by this method. Only <em>committed</em> or
-	 *        <em>rolled back</em>.
-	 * @param block the code block to execute with the given connection
-	 * @param <T> the result type
-	 * @return the result of the connection block
-	 * @throws NullPointerException if one of the arguments is {@code null}
-	 * @throws SQLException if the transaction fails
-	 */
-	default <T> T txm(final Connection conn, final SqlSupplier<? extends T> block)
-		throws SQLException
-	{
-		return Transaction.txm(conn, block);
+	default TxScope open() throws SQLException {
+		return TxScope.openRoot(connection());
 	}
 
 }

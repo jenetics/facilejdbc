@@ -1,5 +1,5 @@
 /*
- * Java Genetic Algorithm Library (@__identifier__@).
+ * Facile JDBC Library (@__identifier__@).
  * Copyright (c) @__year__@ Franz Wilhelmstötter
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,10 +17,15 @@
  * Author:
  *    Franz Wilhelmstötter (franz.wilhelmstoetter@gmail.com)
  */
+package io.jenetics.facilejdbc.testdb;
 
-/**
- * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
- * @since 1.4
- * @version 1.4
- */
-package io.jenetics.gradle;
+/** Test records whose declaring classes are inaccessible to the mapper package. */
+public final class ReflectionFixtures {
+	private ReflectionFixtures() {}
+
+	public static Record hiddenRecord() {
+		return new Hidden("hidden");
+	}
+
+	private record Hidden(String value) {}
+}

@@ -26,7 +26,7 @@ import java.sql.SQLException;
 import java.util.List;
 
 /**
- * This represents a whole Sql row (parameter set). Instead of representing the
+ * This represents a whole SQL row (parameter set). Instead of representing the
  * row directly, a row is defined it's <em>insertion</em> strategy.
  *
  * @see SingleParam
@@ -42,7 +42,7 @@ public interface ParamValues {
 	/**
 	 * Represents an empty parameter value set.
 	 */
-	ParamValues EMPTY = (params, stmt) -> {};
+	ParamValues EMPTY = (TrackedValues)(_, _, _) -> {};
 
 	/**
 	 * Fills the parameters with the given statement.
@@ -74,9 +74,9 @@ public interface ParamValues {
 		if (this == EMPTY) {
 			return after;
 		} else {
-			return (params, stmt) -> {
-				ParamValues.this.set(params, stmt);
-				after.set(params, stmt);
+			return (TrackedValues)(params, stmt, bound) -> {
+				TrackedValues.set(ParamValues.this, params, stmt, bound);
+				TrackedValues.set(after, params, stmt, bound);
 			};
 		}
 	}

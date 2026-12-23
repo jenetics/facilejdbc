@@ -33,18 +33,21 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Internal representation of an SQL query string. This parses the structure of
  * the SQL string, respectively finds the query parameters. A query parameter
- * starts with a colon ':' and contains of one or more Word-Character, as
- * defined by \W ([a-zA-Z_0-9]) in the Regex syntax.
- *
- * <pre>{@code
+ * starts with a colon ':' followed by one or more ASCII letters, digits or
+ * underscores. Parameter names must also be valid Java identifiers. Quoted
+ * strings, quoted identifiers, line comments and nested block comments are
+ * preserved without interpreting their contents as parameters.
+ * Outside these regions, {@code \:} represents a literal colon. All other
+ * backslashes are preserved. Quotes are escaped by doubling them; backslashes
+ * do not escape quotes.
+ * {@snippet lang="java":
  * private static final Sql SELECT = Sql.of("""
  *     SELECT * FROM person
  *     WHERE forename like :forename
@@ -57,7 +60,7 @@ import java.util.stream.Stream;
  *     VALUES(:forename, :surname, :birthday, :email);
  *     """
  * );
- * }</pre>
+ * }
  *
  * @see Query
  *
@@ -67,27 +70,30 @@ import java.util.stream.Stream;
  */
 final class Sql {
 
-	private record Param(int index, String name){}
+	private sealed interface Token permits Param, EscapedColon {
+		int index();
+	}
 
-	private static final Pattern PARAM_PATTERN = Pattern.compile("""
-		(?<!:):\\w+\\b(?=(?:[^"'\\\\]*\
-		(?:\\\\.|(["'])(?:(?:(?!\\\\|\\1).)*\\\\.)*\
-		(?:(?!\\\\|\\1).)*\\1))*[^"']*$)"""
-	);
+	private record Param(int index, String name) implements Token {}
+
+	private record EscapedColon(int index) implements Token {}
+
+	private static final Pattern PARAM_PATTERN = Pattern.compile(":\\w+\\b");
 
 	private final String string;
-	private final List<Param> params;
+	private final List<Token> tokens;
 
 	private List<String> paramNames = null;
+	private Set<String> paramNameSet = null;
 
-	private Sql(final String string, final List<Param> params) {
+	private Sql(final String string, final List<Token> tokens) {
 		this.string = requireNonNull(string);
-		this.params = List.copyOf(params);
+		this.tokens = List.copyOf(tokens);
 	}
 
 	/**
 	 * Return the prepared SQL string. All parameter names have been replaced
-	 * with '?' placeholders.
+	 * with '?' placeholders and escaped colons have been unescaped.
 	 *
 	 * @return the prepared SQL string
 	 */
@@ -98,11 +104,11 @@ final class Sql {
 	/**
 	 * Return the original SQL string, this object is created with. So the
 	 * following assertion holds for every possible SQL string;
-	 * <pre>{@code
+	 * {@snippet lang="java":
 	 * final String query = "SELECT * FROM table WHERE id = :id;";
 	 * final Sql sql = Sql.of(query);
 	 * assert query.equals(sql.sql());
-	 * }</pre>
+	 * }
 	 *
 	 * @since 1.1
 	 *
@@ -112,10 +118,13 @@ final class Sql {
 		final var sql = new StringBuilder();
 
 		int index = 0;
-		for (var param : params) {
-			sql.append(string, index, param.index - 1);
-			sql.append(":").append(param.name);
-			index = param.index;
+		for (var token : tokens) {
+			sql.append(string, index, token.index() - 1);
+			switch (token) {
+				case Param(_, var name) -> sql.append(":").append(name);
+				case EscapedColon _ -> sql.append("\\:");
+			}
+			index = token.index();
 		}
 		sql.append(string.substring(index));
 
@@ -132,7 +141,9 @@ final class Sql {
 	List<String> paramNames() {
 		List<String> names = paramNames;
 		if (names == null) {
-			paramNames = names = params.stream()
+			paramNames = names = tokens.stream()
+				.filter(Param.class::isInstance)
+				.map(Param.class::cast)
 				.map(p -> p.name)
 				.toList();
 		}
@@ -140,48 +151,61 @@ final class Sql {
 		return names;
 	}
 
+	/**
+	 * Return the distinct parameter names.
+	 *
+	 * @return the distinct parameter names
+	 */
+	Set<String> paramNameSet() {
+		Set<String> names = paramNameSet;
+		if (names == null) {
+			paramNameSet = names = Set.copyOf(paramNames());
+		}
+
+		return names;
+	}
+
 	Sql expand(final String name, final int parts) {
-		if (params.isEmpty() || parts < 1) {
+		if (tokens.isEmpty() || parts < 1) {
 			return this;
 		}
 
-		final var expansion = Stream.generate(() -> "?")
-			.limit(parts)
-			.collect(Collectors.joining(","));
-
-		final List<Param> parameters = new ArrayList<>();
-		final var sql = new StringBuilder(string);
+		final List<Token> expanded = new ArrayList<>(tokens.size() + parts - 1);
+		final var sql = new StringBuilder(string.length() + 2*(parts - 1));
+		int start = 0;
 		int offset = 0;
 
-		for (var param : params) {
-			if (param.name.equals(name)) {
-				sql.insert(param.index + offset, expansion);
-				sql.delete(param.index + offset - 1, param.index + offset);
+		for (var token : tokens) {
+			if (token instanceof Param param && param.name.equals(name)) {
+				// Copy through the original '?' and append the remaining slots.
+				sql.append(string, start, param.index);
+				start = param.index;
+				final int first = sql.length();
+				sql.repeat(",?", parts - 1);
+				offset = sql.length() - start;
 
-				for (int i =  0; i < parts; ++i) {
-					final var prm = new Param(
-						param.index + offset,
-						name(name, i)
-					);
-					parameters.add(prm);
-					offset += 2;
+				for (int i = 0; i < parts; ++i) {
+					expanded.add(new Param(first + 2*i, name(name, i)));
 				}
-				offset -= 2;
 			} else {
-				parameters.add(new Param(param.index + offset, param.name));
+				expanded.add(switch (token) {
+					case Param param -> new Param(param.index + offset, param.name);
+					case EscapedColon colon -> new EscapedColon(colon.index + offset);
+				});
 			}
 		}
 
-		return new Sql(sql.toString(), parameters);
+		sql.append(string, start, string.length());
+		return new Sql(sql.toString(), expanded);
 	}
 
 	static String name(final String name, final int index) {
-		return format("%s[%d]", name, index);
+		return name + "[" + index + "]";
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(string, params);
+		return Objects.hash(string, tokens);
 	}
 
 	@Override
@@ -189,7 +213,7 @@ final class Sql {
 		return this == obj ||
 			obj instanceof Sql sql &&
 			string.equals(sql.string) &&
-			params.equals(sql.params);
+			tokens.equals(sql.tokens);
 	}
 
 	@Override
@@ -212,19 +236,42 @@ final class Sql {
 	 *         valid Java identifier
 	 */
 	static Sql of(final String sql) {
-		final List<Param> params = new ArrayList<>();
+		final List<Token> tokens = new ArrayList<>();
 		final var parsed = new StringBuilder();
 
 		final Matcher matcher = PARAM_PATTERN.matcher(sql);
-		while (matcher.find()) {
-			final String name = matcher.group().substring(1);
-			matcher.appendReplacement(parsed, "?");
-			final int index = parsed.length();
-			params.add(new Param(index, name));
-		}
-		matcher.appendTail(parsed);
+		int index = 0;
+		while (index < sql.length()) {
+			final char ch = sql.charAt(index);
+			int end = index + 1;
 
-		final var invalid = params.stream()
+			if (ch == '\'' || ch == '"') {
+				end = quotedEnd(sql, index);
+			} else if (sql.startsWith("--", index)) {
+				end = lineCommentEnd(sql, index);
+			} else if (sql.startsWith("/*", index)) {
+				end = blockCommentEnd(sql, index);
+			} else if (sql.startsWith("\\:", index)) {
+				parsed.append(':');
+				tokens.add(new EscapedColon(parsed.length()));
+				index += 2;
+				continue;
+			} else if (ch == ':' && (index == 0 || sql.charAt(index - 1) != ':') &&
+				matcher.region(index, sql.length()).lookingAt())
+			{
+				parsed.append('?');
+				tokens.add(new Param(parsed.length(), matcher.group().substring(1)));
+				index = matcher.end();
+				continue;
+			}
+
+			parsed.append(sql, index, end);
+			index = end;
+		}
+
+		final var invalid = tokens.stream()
+			.filter(Param.class::isInstance)
+			.map(Param.class::cast)
 			.map(p -> p.name)
 			.filter(not(Sql::isIdentifier))
 			.toList();
@@ -235,7 +282,50 @@ final class Sql {
 			));
 		}
 
-		return new Sql(parsed.toString(), params);
+		return new Sql(parsed.toString(), tokens);
+	}
+
+	private static int quotedEnd(final String sql, final int start) {
+		final char quote = sql.charAt(start);
+		int end = start + 1;
+		while (end < sql.length()) {
+			final char ch = sql.charAt(end++);
+			if (ch == quote) {
+				if (end < sql.length() && sql.charAt(end) == quote) {
+					++end;
+				} else {
+					break;
+				}
+			}
+		}
+		return end;
+	}
+
+	private static int lineCommentEnd(final String sql, final int start) {
+		int end = start + 2;
+		while (end < sql.length() &&
+			sql.charAt(end) != '\n' && sql.charAt(end) != '\r')
+		{
+			++end;
+		}
+		return end;
+	}
+
+	private static int blockCommentEnd(final String sql, final int start) {
+		int depth = 1;
+		int end = start + 2;
+		while (end < sql.length() && depth > 0) {
+			if (sql.startsWith("/*", end)) {
+				++depth;
+				end += 2;
+			} else if (sql.startsWith("*/", end)) {
+				--depth;
+				end += 2;
+			} else {
+				++end;
+			}
+		}
+		return end;
 	}
 
 	private static boolean isIdentifier(final String name) {
@@ -264,22 +354,25 @@ final class Sql {
 
 	void write(final DataOutput out) throws IOException {
 		writeString(string, out);
-		writeInt(params.size(), out);
-		for (var param : params) {
-			writeInt(param.index, out);
-			writeString(param.name, out);
+		writeInt(tokens.size(), out);
+		for (var token : tokens) {
+			writeInt(token.index(), out);
+			// An empty name marks an escaped colon; parameter names are non-empty.
+			writeString(token instanceof Param(_, var name) ? name : "", out);
 		}
 	}
 
 	static Sql read(final DataInput in) throws IOException {
 		final String sql = readString(in);
-		final int paramCount = readInt(in);
-		final List<Param> params = new ArrayList<>();
-		for (int i = 0; i < paramCount; ++i) {
-			params.add(new Param(readInt(in), readString(in)));
+		final int count = readInt(in);
+		final List<Token> tokens = new ArrayList<>();
+		for (int i = 0; i < count; ++i) {
+			final int index = readInt(in);
+			final String name = readString(in);
+			tokens.add(name.isEmpty() ? new EscapedColon(index) : new Param(index, name));
 		}
 
-		return new Sql(sql, params);
+		return new Sql(sql, tokens);
 	}
 
 }

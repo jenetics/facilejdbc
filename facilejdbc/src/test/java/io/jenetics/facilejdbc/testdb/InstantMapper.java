@@ -19,20 +19,20 @@
  */
 package io.jenetics.facilejdbc.testdb;
 
-import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.ZoneOffset;
 
 import io.jenetics.facilejdbc.spi.SqlTypeMapper;
 
 /**
  * @author <a href="mailto:franz.wilhelmstoetter@gmail.com">Franz Wilhelmstötter</a>
  */
-public class HSqlDbMapper extends SqlTypeMapper {
+public final class InstantMapper extends SqlTypeMapper {
 
 	@Override
 	public Object convert(final Object value) {
 		if (value instanceof Instant instant) {
-			return Timestamp.from(instant);
+			return instant.atOffset(ZoneOffset.UTC);
 		} else {
 			return value;
 		}

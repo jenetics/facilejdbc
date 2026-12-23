@@ -27,9 +27,8 @@ import java.sql.SQLException;
  * This interface is responsible for parsing a {@link ResultSet} to a record of
  * type {@code T}. The intended way for creating a result-set parser is via an
  * existing {@link RowParser}.
- *
- * <pre>{@code
- * final RowParser<Person> parser = (row, conn) -> new Person(
+ * {@snippet lang="java":
+ * final RowParser<Person> parser = (row, _) -> new Person(
  *     row.getString("name"),
  *     row.getString("email"),
  *     row.getString("link")
@@ -38,7 +37,11 @@ import java.sql.SQLException;
  * final ResultSetParser<Person> rsp1 = parser.single();
  * final ResultSetParser<Optional<Person>> rsp2 = parser.singleOpt();
  * final ResultSetParser<List<Person>> rsp3 = parser.list();
- * }</pre>
+ * final ResultSetParser<Optional<Person>> rsp4 = parser.firstOpt();
+ * }
+ * Use {@link RowParser#single()} or {@link RowParser#singleOpt()} to reject
+ * multiple rows. Use {@link RowParser#first()} or {@link RowParser#firstOpt()}
+ * to accept the first row and ignore additional rows.
  *
  * @see RowParser
  *
@@ -67,14 +70,17 @@ public interface ResultSetParser<T> {
 		throws SQLException;
 
 	/**
-	 * Return a {@link ResultSet} parser, which converts the query result to a
-	 * CSV line.
-	 *
-	 * <pre>{@code
+	 * Return a {@link ResultSet} parser, which converts the query result to
+	 * CSV text, including a column header.
+	 * Binary arrays and {@link java.sql.Blob} values are Base64-encoded without
+	 * line wrapping. {@link java.sql.Clob} values, including {@link java.sql.NClob},
+	 * are exported as their text contents. Non-null fields are double-quoted,
+	 * with embedded quotes doubled; SQL NULL is an unquoted empty field.
+	 * {@snippet lang="java":
 	 * final var select = Query.of("SELECT * FROM book;");
-	 * final var csv = select.as(ResultSetParser.csvLine(), conn);
+	 * final var csv = select.as(ResultSetParser.csv(), conn);
 	 * System.out.println(csv);
-	 * }</pre>
+	 * }
 	 * The CSV output will look like this:
 	 * <pre>
 	 * "ID","PUBLISHED_AT","TITLE","ISBN","PAGES"
@@ -83,14 +89,27 @@ public interface ResultSetParser<T> {
 	 * "2","1887-02-04","Der alte Mann und das Meer","B00JM4RD2S","142"
 	 * </pre>
 	 *
-	 * @since 1.3
+	 * @since 3.0
 	 *
 	 * @see RowParser#csvLine()
 	 *
 	 * @return a CSV {@link ResultSet} parser
 	 */
-	static ResultSetParser<String> csvLine() {
+	static ResultSetParser<String> csv() {
 		return CSV::string;
+	}
+
+	/**
+	 * Return a parser which converts the query result to CSV text, including a
+	 * column header.
+	 *
+	 * @return a CSV {@link ResultSet} parser
+	 * @since 1.3
+	 * @deprecated Use {@link #csv()} instead.
+	 */
+	@Deprecated(since = "3.0")
+	static ResultSetParser<String> csvLine() {
+		return csv();
 	}
 
 }

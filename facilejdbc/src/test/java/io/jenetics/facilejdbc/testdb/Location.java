@@ -21,6 +21,7 @@ package io.jenetics.facilejdbc.testdb;
 
 import com.github.javafaker.Faker;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Random;
@@ -64,7 +65,12 @@ public record Location(
 		Map.of("createdAt", RowParser.instant("created_at"))
 	);
 
-	static final Dctor<Location> DCTOR = Dctor.of(Location.class);
+	static final Dctor<Location> DCTOR = Dctor.of(
+		Location.class,
+		// The HSQLDB fixture stores this value in a timestamp without time zone.
+		Dctor.field("created_at", location ->
+			location.createdAt() == null ? null : Timestamp.from(location.createdAt()))
+	);
 
 	static final Query INSERT = Query.of("""
 		INSERT INTO location(

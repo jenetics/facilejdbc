@@ -19,10 +19,15 @@
  */
 package io.jenetics.facilejdbc;
 
+import java.io.IOException;
+import java.io.StringWriter;
+import java.sql.Blob;
+import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.Base64;
 
 /**
  * Helper class for exporting a DB result to CSV string.
@@ -65,11 +70,11 @@ final class CSV {
 		return out.toString();
 	}
 
-	static String join(final Object[] cols) {
+	static String join(final Object[] cols) throws SQLException {
 		return join(Arrays.asList(cols));
 	}
 
-	static String join(final Iterable<?> cols) {
+	static String join(final Iterable<?> cols) throws SQLException {
 		final var row = new StringBuilder(32);
 
 		final var it = cols.iterator();
@@ -84,14 +89,38 @@ final class CSV {
 		return row.toString();
 	}
 
-	private static String escape(final Object value) {
+	private static String escape(final Object value) throws SQLException {
 		if (value == null) {
 			return "";
 		} else {
+			final String text = switch (value) {
+				case byte[] bytes -> Base64.getEncoder().encodeToString(bytes);
+				case Blob blob -> readBlob(blob);
+				case Clob clob -> readClob(clob);
+				default -> value.toString();
+			};
 			return
 				QUOTE_STR +
-				value.toString().replace(QUOTE_STR, DOUBLE_QUOTE_STR) +
+				text.replace(QUOTE_STR, DOUBLE_QUOTE_STR) +
 				QUOTE_STR;
+		}
+	}
+
+	private static String readBlob(final Blob value) throws SQLException {
+		try (var in = value.getBinaryStream()) {
+			return Base64.getEncoder().encodeToString(in.readAllBytes());
+		} catch (IOException e) {
+			throw new SQLException("Cannot read BLOB contents.", e);
+		}
+	}
+
+	private static String readClob(final Clob value) throws SQLException {
+		try (var reader = value.getCharacterStream()) {
+			final var out = new StringWriter();
+			reader.transferTo(out);
+			return out.toString();
+		} catch (IOException e) {
+			throw new SQLException("Cannot read CLOB contents.", e);
 		}
 	}
 }

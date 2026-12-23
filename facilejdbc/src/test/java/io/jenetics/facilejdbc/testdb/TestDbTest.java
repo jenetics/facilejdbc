@@ -34,7 +34,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -57,9 +56,8 @@ public class TestDbTest {
 	);
 
 	private final Random random = new Random();
-	private final List<Location> locations = Stream.generate(() -> Location.next(random))
-		.limit(1000)
-		.toList();
+	private final List<Location> locations = Stream.generate(() ->
+		Location.next(random)).limit(1000).toList();
 
 	private static final List<Book> BOOKS = List.of(
 		new Book(
@@ -110,118 +108,149 @@ public class TestDbTest {
 			getClass().getResourceAsStream("/library-hsqldb.sql")
 		);
 
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			for (var query : queries) {
 				query.execute(conn);
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test
 	public void insert() throws SQLException {
-		final long id = db.transaction().apply(conn ->
-			Book.insert(BOOKS.get(0), conn)
-		);
-		Assert.assertTrue(id >= 0);
+		final long id;
+		try (var tx = db.open()) {
+			id = Book.insert(BOOKS.get(0), tx.connection());
+			tx.commit();
+		}
+		assertThat(id).isGreaterThanOrEqualTo(0);
 
 		final var batch = Batch.of(locations, Location.DCTOR);
-		db.transaction().accept(conn -> Location.INSERT.execute(batch, conn));
+		try (var tx = db.open()) {
+			Location.INSERT.execute(batch, tx.connection());
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "insert")
 	public void selectLocations() throws SQLException {
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			final Stream<Location> stream = Location.SELECT_ALL
 				.as(Location.PARSER.stream(), conn);
 
 			try (stream) {
 				assertThat(stream.toList()).isEqualTo(locations);
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "insert")
 	public void select() throws SQLException {
-		final List<Book> books = db.transaction().apply(conn ->
-			Book.selectByTitle(BOOKS.get(0).title(), conn)
-		);
+		final List<Book> books;
+		try (var tx = db.open()) {
+			books = Book.selectByTitle(BOOKS.get(0).title(), tx.connection());
+			tx.commit();
+		}
 
-		Assert.assertEquals(books.size(), 1);
-		Assert.assertEquals(books.get(0), BOOKS.get(0));
+		assertThat(books).hasSize(1);
+		assertThat(books.get(0)).isEqualTo(BOOKS.get(0));
 	}
 
 	@Test(dependsOnMethods = "select")
 	public void insertAndSelectAuthor() throws SQLException {
-		final long id = db.transaction().apply(conn ->
-			Author.insert(BOOKS.get(1).authors().get(0), conn)
-		);
+		final long id;
+		try (var tx = db.open()) {
+			id = Author.insert(BOOKS.get(1).authors().get(0), tx.connection());
+			tx.commit();
+		}
 
-		Assert.assertTrue(id >= 0);
+		assertThat(id).isGreaterThanOrEqualTo(0);
 
-		final Optional<Author> author = db.transaction().apply(conn ->
-			Author.selectById(id, conn)
-		);
-		Assert.assertTrue(author.isPresent());
+		final Optional<Author> author;
+		try (var tx = db.open()) {
+			author = Author.selectById(id, tx.connection());
+			tx.commit();
+		}
+		assertThat(author).isPresent();
 
-		Assert.assertEquals(
-			author.orElseThrow(),
-			BOOKS.get(1).authors().get(0)
-		);
+		assertThat(author.orElseThrow())
+			.isEqualTo(BOOKS.get(1).authors().get(0));
 	}
 
 	@Test(dependsOnMethods = "insertAndSelectAuthor")
 	public void insertRestOfBooks() throws SQLException {
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			for (int i = 1; i < BOOKS.size(); ++i) {
 				Book.insert(BOOKS.get(i), conn);
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "insertRestOfBooks")
 	public void selectAll() throws SQLException {
-		final Set<Book> books = db.transaction().apply(Book::selectAll);
+		final Set<Book> books;
+		try (var tx = db.open()) {
+			books = Book.selectAll(tx.connection());
+			tx.commit();
+		}
 		assertThat(books).containsAll(BOOKS);
 
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			final var result = Query.of("SELECT * FROM book;")
 				.as(PARSER.stream(), conn);
 
 			try (result) {
 				assertThat(result.toList()).containsAll(BOOKS);
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "selectAll")
 	public void selectAllStream() throws SQLException {
-		final var books = db.transaction().apply(Book::selectAll);
+		final Set<Book> books;
+		try (var tx = db.open()) {
+			books = Book.selectAll(tx.connection());
+			tx.commit();
+		}
 
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			final var select = Query.of("SELECT * FROM book;");
 			try (var stream = select.as(PARSER.stream(), conn)) {
 				final var actual = stream.collect(Collectors.toSet());
-				Assert.assertEquals(actual, books);
+				assertThat(actual).isEqualTo(books);
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "selectAllStream")
 	public void selectEmptyStream() throws SQLException {
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			final var select = Query.of("SELECT * FROM book WHERE id = 19191;");
 			try (var stream = select.as(PARSER.stream(), conn)) {
 				final var actual = stream.collect(Collectors.toSet());
-				Assert.assertTrue(actual.isEmpty());
+				assertThat(actual).isEmpty();
 			}
-		});
+			tx.commit();
+		}
 	}
 
 	@Test(dependsOnMethods = "selectEmptyStream")
+	@SuppressWarnings("deprecation")
 	public void selectToCSV() throws SQLException {
-		db.transaction().accept(conn -> {
+		try (var tx = db.open()) {
+			final var conn = tx.connection();
 			final var select = Query.of("SELECT * FROM book ORDER BY id;");
-			final var csv = select.as(ResultSetParser.csvLine(), conn);
+			final var csv = select.as(ResultSetParser.csv(), conn);
 
 			final var expected = """
 				"ID","PUBLISHED_AT","TITLE","LANGUAGE","ISBN","PAGES"
@@ -230,7 +259,9 @@ public class TestDbTest {
 				"2","1887-02-04","Der alte Mann und das Meer","german","B00JM4RD2S","142"
 				""";
 			assertThat(csv).isEqualToIgnoringNewLines(expected);
-		});
+			assertThat(select.as(ResultSetParser.csvLine(), conn))
+				.isEqualTo(csv);
+		};
 	}
 
 	@Test(dependsOnMethods = "insertAndSelectAuthor")
@@ -243,10 +274,13 @@ public class TestDbTest {
 		);
 
 		final var query = Query.of("SELECT * FROM author ORDER BY id;");
-		final var authors = db.transaction()
-			.apply(conn -> query.as(parser.list(), conn));
+		final List<Author> authors;
+		try (var tx = db.open()) {
+			authors = query.as(parser.list(), tx.connection());
+			tx.commit();
+		}
 
-		Assert.assertEquals(authors.size(), 3);
+		assertThat(authors).hasSize(3);
 	}
 
 
