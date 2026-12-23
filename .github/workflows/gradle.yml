@@ -29,3 +29,33 @@ jobs:
         cache: 'gradle'
     - name: Build with Gradle
       run: ./gradlew build --stacktrace --info
+
+  # Service containers are only supported on Linux runners.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: gpx_test
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d gpx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 25
+      uses: actions/setup-java@v4
+      with:
+        java-version: 25
+        distribution: 'zulu'
+        cache: 'gradle'
+    - name: Test with PostgreSQL
+      env:
+        GPX_TEST_JDBC_URL: jdbc:postgresql://localhost:5432/gpx_test?user=postgres&password=postgres
+      run: ./gradlew :facilejdbc:test --stacktrace --info
