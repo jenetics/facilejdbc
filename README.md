@@ -800,6 +800,9 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
   ./gradlew :facilejdbc:test --tests '*GpxRepositoryTest'
 ```
 
+Omit the `--tests` option to also run the batch and driver compatibility tests on
+PostgreSQL.
+
 ## Release notes
 
 ### [3.0.0](https://github.com/jenetics/facilejdbc/milestone/10) (unreleased)
@@ -834,6 +837,7 @@ GPX_TEST_JDBC_URL='jdbc:postgresql://localhost/gpx_test?user=postgres' \
 * [#73](https://github.com/jenetics/facilejdbc/issues/73): Round positive fractional query timeouts up to whole seconds and reject negative or oversized durations, preventing truncation or overflow from disabling the timeout.
 * [#74](https://github.com/jenetics/facilejdbc/issues/74): Replace the entire value list and placeholder count when rebinding a multi-value parameter. The last binding wins, and superseded lazy bindings are not evaluated.
 * [#75](https://github.com/jenetics/facilejdbc/issues/75): Use standard SQL quote doubling and recognize only `\:` as an escape sequence outside quoted text and comments. Other backslashes are preserved, so trailing backslashes in strings no longer hide following parameters.
+* Fix reading records with primitive components, like `int` or `boolean`, with JDBC drivers which only support the wrapper classes, for example PostgreSQL.
 
 ### [2.1.1](https://github.com/jenetics/facilejdbc/releases/tag/v2.1.1)
 
