@@ -16,7 +16,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ ubuntu-latest, macos-latest ]
+        # The capacity of the macOS runners is limited. Use them only for pull
+        # requests and the master branch.
+        os: >-
+          ${{ fromJSON(
+            (github.event_name == 'pull_request' || github.ref_name == 'master')
+            && '["ubuntu-latest", "macos-latest"]'
+            || '["ubuntu-latest"]'
+          ) }}
         java-version: [ 25 ]
     steps:
     - uses: actions/checkout@v4
