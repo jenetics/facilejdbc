@@ -959,8 +959,25 @@ public final class Query implements Serializable {
 	 * Outside these regions, {@code \:} produces a literal colon without
 	 * starting a parameter. Other backslashes are preserved. Quotes are escaped
 	 * by doubling them; a backslash does not escape a quote.
+	 * <p>
+	 * <b>SQL injection</b>
+	 * <p>
+	 * The SQL string is passed to the database as is and <em>must</em> come from
+	 * a trusted source. Never concatenate external values, like user input, into
+	 * the SQL string. Use named parameters instead, which are bound as values and
+	 * can't change the SQL statement.
+	 * {@snippet lang="java":
+	 * // Vulnerable: the input becomes part of the SQL statement.
+	 * Query.of("SELECT * FROM person WHERE name = '" + input + "'");
 	 *
-	 * @param sql the SQL string of the created query
+	 * // Safe: the input is bound as value.
+	 * Query.of("SELECT * FROM person WHERE name = :name")
+	 *     .on(Param.value("name", input));
+	 * }
+	 * Table names, column names and SQL keywords can't be bound as parameters.
+	 * Choose them from a fixed set of trusted alternatives.
+	 *
+	 * @param sql the trusted SQL string of the created query
 	 * @return a new query object from the given SQL string
 	 * @throws NullPointerException if the given SQL string is {@code null}
 	 */
