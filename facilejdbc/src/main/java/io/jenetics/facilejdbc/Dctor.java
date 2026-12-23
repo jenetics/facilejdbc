@@ -51,6 +51,11 @@ import io.jenetics.facilejdbc.function.SqlFunction2;
  * final Dctor<Book> dctor = Dctor.of(Book.class);
  * }
  *
+ * {@link java.util.Optional} field values are unwrapped automatically. An empty
+ * {@code Optional} is written as SQL {@code NULL}. The default record parser,
+ * {@link RowParser#record(Class)}, doesn't perform the reverse conversion. Use
+ * {@link RowParser#optional(String, Class)} for reading such a component.
+ *
  * @apiNote
  * A {@code Dctor} (deconstructor) is responsible for splitting a given record
  * into a set of fields (columns), which can be written into the DB. The

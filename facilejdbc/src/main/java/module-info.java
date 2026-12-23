@@ -202,6 +202,20 @@
  *     .on(person, DCTOR)
  *     .executeInsert(conn);
  * }
+ * {@link java.util.Optional} values are unwrapped automatically when they are
+ * written. An empty {@code Optional} is stored as SQL {@code NULL}. Reading such a
+ * component requires an explicit parser, since the default record parser doesn't
+ * perform the reverse conversion.
+ * {@snippet lang="java":
+ * public record Member(String name, Optional<String> email) {}
+ *
+ * static final Dctor<Member> MEMBER_DCTOR = Dctor.of(Member.class);
+ *
+ * static final RowParser<Member> MEMBER_PARSER = Records.parserWithFields(
+ *     Member.class,
+ *     Map.of("email", RowParser.optional("email", String.class))
+ * );
+ * }
  *
  * <h3>Batch insertion</h3>
  *

@@ -316,6 +316,21 @@ final boolean inserted = INSERT
     .execute(conn);
 ```
 
+`Optional` values are unwrapped automatically, whether they are set via `Param` or a `Dctor`. An empty `Optional` is stored as SQL `NULL`. The default record parser doesn't perform the reverse conversion, so reading such a component requires an explicit parser.
+
+```java
+public record Member(String name, Optional<String> email) {}
+
+static final Dctor<Member> MEMBER_DCTOR = Dctor.of(Member.class);
+
+static final RowParser<Member> MEMBER_PARSER = Records.parserWithFields(
+    Member.class,
+    Map.of("email", RowParser.optional("email", String.class))
+);
+```
+
+The primitive variants, like `OptionalInt`, are not unwrapped.
+
 If you are interested in the _automatically_ generated primary key of the insertion, you have to use the `executeInsert` method. This method returns an `Optional` in the case no primary key could be generated.
 
 ```java
@@ -567,6 +582,8 @@ META-INF/services/io.jenetics.facilejdbc.spi.SqlTypeMapper
 ```
 
 and you are done.
+
+`Optional` values are unwrapped before the mapper is called. The `URIMapper` will therefore also convert `Optional<URI>` values. A mapper must be able to handle `null`, which it receives for `null` values and for an empty `Optional`.
 
 ### Selecting/inserting object _graphs_
 

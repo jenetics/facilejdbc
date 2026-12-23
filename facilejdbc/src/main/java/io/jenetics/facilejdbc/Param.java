@@ -83,6 +83,11 @@ public sealed interface Param permits SingleParam, MultiParam {
 	 *     .on(Param.value("id", 43245))
 	 *     .as(PARSER.singleOpt(), conn);
 	 * }
+	 * An {@link java.util.Optional} value is unwrapped automatically. An empty
+	 * {@code Optional} is written as SQL {@code NULL}. This is also the case for
+	 * the values of multi-value and lazy parameters.
+	 *
+	 * @see io.jenetics.facilejdbc.spi.SqlTypeMapper
 	 *
 	 * @param name the parameter name
 	 * @param value the parameter values, which may be {@code null}

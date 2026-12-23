@@ -64,6 +64,14 @@ package io.jenetics.facilejdbc.spi;
  * }
  *
  * and you are done.
+ * <p>
+ * <b>Optional values</b>
+ * <p>
+ * {@link java.util.Optional} values are unwrapped before calling the mapper, even
+ * if no mapper is registered. A mapper for the {@code URI} class will therefore
+ * also convert {@code Optional<URI>} values. An empty {@code Optional} is
+ * converted to {@code null}, which is written as SQL {@code NULL}. The primitive
+ * variants, like {@link java.util.OptionalInt}, are not unwrapped.
  *
  * @implNote
  * All values are converted by this <em>mapper</em> before inserted into the DB.
@@ -81,8 +89,10 @@ public abstract class SqlTypeMapper {
 
 	/**
 	 * The conversion method to be implemented by the SPI implementor.
+	 * {@link java.util.Optional} values are already unwrapped.
 	 *
-	 * @param value the value to be converted
+	 * @param value the value to be converted, which is {@code null} for
+	 *        {@code null} values and for an empty {@code Optional}
 	 * @return the converted value or the input {@code value}, if no conversion
 	 *         is necessary
 	 */
@@ -90,6 +100,8 @@ public abstract class SqlTypeMapper {
 
 	/**
 	 * This method performs the type mapping with the registered mapper services.
+	 * An {@link java.util.Optional} value is unwrapped before the mapping. An
+	 * empty {@code Optional} is treated as {@code null}.
 	 *
 	 * @param value the value to map
 	 * @return the mapped value of the original {@code value}, if no mapping
