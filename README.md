@@ -327,7 +327,7 @@ static final Dctor<Member> MEMBER_DCTOR = Dctor.of(Member.class);
 static final RowParser<Member> MEMBER_PARSER = RowParser.record(Member.class);
 ```
 
-The primitive variants, like `OptionalInt`, are not supported.
+The primitive variants `OptionalInt`, `OptionalLong` and `OptionalDouble` are supported in the same way.
 
 If you are interested in the _automatically_ generated primary key of the insertion, you have to use the `executeInsert` method. This method returns an `Optional` in the case no primary key could be generated.
 
@@ -821,7 +821,7 @@ PostgreSQL.
 * Add [native JDBC batch execution](#batch-insertion) with optional chunking to `Query` and `PreparedQuery`.
 * Add [typed date/time, UUID and optional getters and warning access](#reading-typed-columns-and-warnings) to `Row` and corresponding factories to `RowParser`.
 * Add [`RowParser.optional()`](#optional-column-values) for nullable column values.
-* The default record parser supports [`Optional` components](#inserting-objects).
+* The default record parser supports [`Optional` components](#inserting-objects), including `OptionalInt`, `OptionalLong` and `OptionalDouble`. The primitive variants are also unwrapped when setting parameter values.
 * [#58](https://github.com/jenetics/facilejdbc/issues/58): Use Javadoc code snippets for API usage examples.
 * [#59](https://github.com/jenetics/facilejdbc/issues/59): Require Java 25 for building and running the library.
 * [#61](https://github.com/jenetics/facilejdbc/issues/61) ([#60](https://github.com/jenetics/facilejdbc/issues/60), duplicate): Update the build system to Gradle 9.9.4 and refresh library dependencies.

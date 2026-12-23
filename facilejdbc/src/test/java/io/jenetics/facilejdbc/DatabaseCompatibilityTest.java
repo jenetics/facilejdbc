@@ -31,6 +31,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 import org.testng.annotations.DataProvider;
@@ -59,7 +62,10 @@ public class DatabaseCompatibilityTest {
 		Optional<String> t,
 		Optional<LocalDateTime> ts,
 		Optional<UUID> u,
-		Optional<?> w
+		Optional<?> w,
+		OptionalInt oi,
+		OptionalLong ol,
+		OptionalDouble od
 	) {}
 
 	private record Column(
@@ -157,22 +163,26 @@ public class DatabaseCompatibilityTest {
 			Optional.of(0), Optional.of(0L), Optional.of(0.0),
 			Optional.of(false), Optional.of(""),
 			Optional.of(LocalDateTime.of(2026, 1, 2, 3, 4, 5)),
-			Optional.of(new UUID(1, 2)), Optional.of("w")
+			Optional.of(new UUID(1, 2)), Optional.of("w"),
+			OptionalInt.of(0), OptionalLong.of(0), OptionalDouble.of(0)
 		);
 		final var empty = new Optionals(
 			Optional.empty(), Optional.empty(), Optional.empty(),
 			Optional.empty(), Optional.empty(), Optional.empty(),
-			Optional.empty(), Optional.empty()
+			Optional.empty(), Optional.empty(),
+			OptionalInt.empty(), OptionalLong.empty(), OptionalDouble.empty()
 		);
-		final var insert = Query.of(
-			"INSERT INTO optionals VALUES(:i, :l, :d, :b, :t, :ts, :u, :w)"
-		);
+		final var insert = Query.of("""
+			INSERT INTO optionals
+			VALUES(:i, :l, :d, :b, :t, :ts, :u, :w, :oi, :ol, :od)
+			""");
 		final var parser = RowParser.record(Optionals.class).single();
 		try (var conn = connection(database)) {
 			create(database, conn, """
 				optionals(
 					i INT, l BIGINT, d DOUBLE PRECISION, b BOOLEAN,
-					t VARCHAR(10), ts TIMESTAMP, u UUID, w VARCHAR(10)
+					t VARCHAR(10), ts TIMESTAMP, u UUID, w VARCHAR(10),
+					oi INT, ol BIGINT, od DOUBLE PRECISION
 				)
 				""");
 			for (var expected : List.of(filled, empty)) {

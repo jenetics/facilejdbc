@@ -35,6 +35,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -342,7 +345,8 @@ public final class Records {
 	 * instances. The parser throws an {@link java.sql.SQLException} if the value
 	 * of a primitive record component is SQL {@code NULL}. Use the wrapper class,
 	 * or an {@link Optional} component, for nullable columns. SQL {@code NULL} is
-	 * read as empty {@code Optional}.
+	 * read as empty {@code Optional}. The primitive variants, like
+	 * {@link OptionalInt}, are supported as well.
 	 * {@snippet lang="java":
 	 * // Handling different column names and column types:
 	 * // [title, primary_author, isbn, pages, published_at]
@@ -399,6 +403,11 @@ public final class Records {
 					values[i] = field.parse(row, conn);
 				} else if (components[i].getType() == Optional.class) {
 					values[i] = optional(row, columnNames[i], columnTypes[i]);
+				} else if (isPrimitiveOptional(components[i].getType())) {
+					values[i] = primitiveOptional(
+						row.getObject(columnNames[i], columnTypes[i]),
+						components[i].getType()
+					);
 				} else {
 					values[i] = row.getObject(columnNames[i], columnTypes[i]);
 				}
@@ -422,8 +431,40 @@ public final class Records {
 				: Object.class;
 		}
 
+		if (component.getType() == OptionalInt.class) {
+			return Integer.class;
+		}
+		if (component.getType() == OptionalLong.class) {
+			return Long.class;
+		}
+		if (component.getType() == OptionalDouble.class) {
+			return Double.class;
+		}
+
 		// JDBC drivers aren't required to support primitive classes.
 		return methodType(component.getType()).wrap().returnType();
+	}
+
+	private static boolean isPrimitiveOptional(final Class<?> type) {
+		return type == OptionalInt.class ||
+			type == OptionalLong.class ||
+			type == OptionalDouble.class;
+	}
+
+	private static Object primitiveOptional(
+		final Object value,
+		final Class<?> type
+	) {
+		return switch (value) {
+			case Integer i -> OptionalInt.of(i);
+			case Long l -> OptionalLong.of(l);
+			case Double d -> OptionalDouble.of(d);
+			case null, default -> type == OptionalInt.class
+				? OptionalInt.empty()
+				: type == OptionalLong.class
+					? OptionalLong.empty()
+					: OptionalDouble.empty();
+		};
 	}
 
 	// Types without a concrete class are read as the default type of the column.

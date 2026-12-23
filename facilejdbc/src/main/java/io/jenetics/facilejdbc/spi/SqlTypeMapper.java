@@ -71,7 +71,7 @@ package io.jenetics.facilejdbc.spi;
  * if no mapper is registered. A mapper for the {@code URI} class will therefore
  * also convert {@code Optional<URI>} values. An empty {@code Optional} is
  * converted to {@code null}, which is written as SQL {@code NULL}. The primitive
- * variants, like {@link java.util.OptionalInt}, are not unwrapped.
+ * variants, like {@link java.util.OptionalInt}, are unwrapped in the same way.
  *
  * @implNote
  * All values are converted by this <em>mapper</em> before inserted into the DB.

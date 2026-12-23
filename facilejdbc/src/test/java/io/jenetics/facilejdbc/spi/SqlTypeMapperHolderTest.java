@@ -32,6 +32,9 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -103,8 +106,20 @@ public class SqlTypeMapperHolderTest {
 	}
 
 	@Test
+	public void primitiveOptionalsAreUnwrapped() throws Exception {
+		final var mapper = holder();
+		assertThat(mapper.map(OptionalInt.of(0))).isEqualTo(0);
+		assertThat(mapper.map(OptionalLong.of(0))).isEqualTo(0L);
+		assertThat(mapper.map(OptionalDouble.of(0))).isEqualTo(0.0);
+		assertThat(mapper.map(OptionalInt.empty())).isNull();
+		assertThat(mapper.map(OptionalLong.empty())).isNull();
+		assertThat(mapper.map(OptionalDouble.empty())).isNull();
+	}
+
+	@Test
 	public void nullAndEmptyOptionalArePassedToProvider() throws Exception {
 		final var mapper = holder(NullMapper.class);
+		assertThat(mapper.map(OptionalInt.empty())).isEqualTo("SQL NULL");
 		assertThat(mapper.map(null)).isEqualTo("SQL NULL");
 		assertThat(mapper.map(Optional.empty())).isEqualTo("SQL NULL");
 	}

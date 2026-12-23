@@ -20,6 +20,9 @@
 package io.jenetics.facilejdbc.spi;
 
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.ServiceLoader;
 import java.util.ServiceLoader.Provider;
 import java.util.function.Function;
@@ -61,11 +64,17 @@ final class SqlTypeMapperHolder {
 	}
 
 	Object map(final Object value) {
-		final Object nullable = value instanceof Optional<?> opt
-			? opt.orElse(null)
-			: value;
+		return mapper.apply(unwrap(value));
+	}
 
-		return mapper.apply(nullable);
+	private static Object unwrap(final Object value) {
+		return switch (value) {
+			case Optional<?> opt -> opt.orElse(null);
+			case OptionalInt opt -> opt.isPresent() ? opt.getAsInt() : null;
+			case OptionalLong opt -> opt.isPresent() ? opt.getAsLong() : null;
+			case OptionalDouble opt -> opt.isPresent() ? opt.getAsDouble() : null;
+			case null, default -> value;
+		};
 	}
 
 }
